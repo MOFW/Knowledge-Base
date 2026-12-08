@@ -6,6 +6,10 @@ import { listQuestionTopicChoices } from "@/services/questions";
 
 const paths = { course: "/courses", topic: "/topics", question: "/questions" };
 
+export function searchTerms(query?: string) {
+  return query ? [...new Set(query.split(/\s+/u))] : [];
+}
+
 export function searchFilterChoices() {
   return Promise.all([listCourses(), searchChapters(), listQuestionTopicChoices()]);
 }
@@ -24,7 +28,7 @@ function decodeCursor(value: string) {
 
 export async function searchLibrary(ownerId: string, { q, cursor, limit = 20, ...filters }: SearchInput) {
   const before = cursor ? decodeCursor(cursor) : undefined;
-  const terms = q ? [...new Set(q.split(/\s+/u))] : [];
+  const terms = searchTerms(q);
   const rows = await searchRows(ownerId, { ...filters, terms, before, limit: limit + 1 });
   const items = rows.slice(0, limit).map(({ solutionMatch, hasTechniques, ...row }) => {
     const fragment = row.attemptId ? `#attempt-${row.attemptId}` : solutionMatch ? "#final-answer" : "";

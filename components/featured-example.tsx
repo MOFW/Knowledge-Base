@@ -1,20 +1,28 @@
 import type { FeaturedExample as Example } from "@/domain/question-topic";
 import { exampleAnchor, scopedId } from "@/lib/reading-anchor";
-import { ChevronRight } from "lucide-react";
+import { ArrowRight, ChevronRight } from "lucide-react";
 import { FeaturedExampleLink } from "./featured-example-link";
 import { Markdown } from "./markdown";
 import { QuestionTitle } from "./question-title";
 
-export function FeaturedExample({ example, ownerId, courseId, topicId }: {
-  example: Example; ownerId: string; courseId: string | null; topicId: string;
+export function FeaturedExample({ example, ownerId, courseId, topicId, returnAnchor }: {
+  example: Example; ownerId: string; courseId: string | null; topicId: string; returnAnchor?: string;
 }) {
   const { questionId, title, statementMd, noteMd, techniquesMd, images } = example;
   const local = exampleAnchor(questionId);
   const id = courseId ? scopedId(topicId, local) : local;
   const usesTechniques = techniquesMd !== null;
   const analysis = (usesTechniques ? techniquesMd : noteMd).trim();
-  return <section id={id} data-featured-example tabIndex={-1} className="featured-example" aria-labelledby={id + "-title"}>
-    <p className="featured-example-title" id={id + "-title"}><span>例题</span><QuestionTitle text={title} /></p>
+  const wide = images.length > 0 || statementMd.trim().length > 200;
+  const number = title.match(/^(?:(?:\d{4}\s+)?T\s*\d+|第\s*\d+\s*题|例\s*\d+)\s*[：:·]?\s*/i)?.[0] ?? "";
+  const source = { ownerId, courseId, topicId, questionId };
+  return <section id={id} data-featured-example data-wide-example={wide || undefined} data-returned-example={returnAnchor === local || undefined} tabIndex={-1}
+    className="featured-example" aria-labelledby={id + "-title"}>
+    <p className="featured-example-title" id={id + "-title"}>
+      <FeaturedExampleLink source={source} className="featured-title-link">
+        {number && <span className="featured-example-number">{number}</span>}<QuestionTitle text={title.slice(number.length)} />
+      </FeaturedExampleLink>
+    </p>
     {statementMd.trim() && <Markdown source={statementMd} />}
     {images.map(({ id, width, height, caption }, index) => {
       const href = `/api/v1/assets/${id}`;
@@ -28,17 +36,17 @@ export function FeaturedExample({ example, ownerId, courseId, topicId }: {
         {caption && <figcaption>{caption}</figcaption>}
       </figure>;
     })}
-    <div className="featured-example-actions">
-      <FeaturedExampleLink source={{ ownerId, courseId, topicId, questionId }} />
-      {(analysis || usesTechniques && noteMd.trim()) && <details id={id + "-analysis"} className="featured-example-disclosure" suppressHydrationWarning>
-        <summary className="text-link"><ChevronRight size={15} aria-hidden="true" />
-          <span className="example-expand-label">查看解题思路</span><span className="example-collapse-label">收起解题思路</span>
-        </summary>
-        <div className="featured-example-analysis">
-          {usesTechniques && noteMd.trim() && <Markdown source={noteMd} />}
-          {analysis && <Markdown source={analysis} />}
-        </div>
-      </details>}
-    </div>
+    <FeaturedExampleLink source={source} className="featured-solution-link">
+      完整解答与追问 <ArrowRight size={15} aria-hidden="true" />
+    </FeaturedExampleLink>
+    {(analysis || usesTechniques && noteMd.trim()) && <details id={id + "-analysis"} className="featured-example-disclosure" suppressHydrationWarning>
+      <summary className="text-link"><ChevronRight size={15} aria-hidden="true" />
+        <span className="example-expand-label">展开思路</span><span className="example-collapse-label">收起思路</span>
+      </summary>
+      <div className="featured-example-analysis">
+        {usesTechniques && noteMd.trim() && <Markdown source={noteMd} />}
+        {analysis && <Markdown source={analysis} />}
+      </div>
+    </details>}
   </section>;
 }

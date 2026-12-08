@@ -32,7 +32,7 @@ export default async function TopicRevisionPage({ params }: { params: Promise<{ 
           <p className="version"><time dateTime={revision.createdAt}>{displayDateTime(revision.createdAt)}</time></p>
           {summaryMd && <Markdown source={summaryMd} />}
         </header>
-        <Markdown source={bodyMd} />
+        <Markdown source={bodyMd} noteBody />
         <NoteSupplement source={supplementMd} />
         <div className="actions">
           {topic.rowVersion !== revisionNo && <RevisionButton base={base}

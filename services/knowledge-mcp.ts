@@ -4,10 +4,11 @@ import { getDb } from "@/db";
 import { catalogScope } from "@/db/queries/catalog-management";
 import { ids } from "@/db/queries/content-deletion";
 import { relatedImportedTopics } from "@/db/queries/imports";
+import { importCourseRows, importQuestionRows, importTopicRows } from "@/db/queries/import-search";
 import { attemptList } from "@/db/queries/questions";
 import { topicQuestionRelations } from "@/db/queries/question-topics";
 import { contentOperations } from "@/domain/content-operations";
-import { mcpBatchInput, mcpContextInput, mcpProposalInput, mcpSearchInput } from "@/domain/knowledge-mcp";
+import { mcpBatchInput, mcpContextInput, mcpImportLookupInput, mcpMathModelInput, mcpProposalInput, mcpSearchInput, mcpSvgInput } from "@/domain/knowledge-mcp";
 import { deletionCommand, directMcpInput, recentMcpInput } from "@/domain/mcp-content";
 import { importTaskInput } from "@/domain/import-task";
 import { runImportTask } from "@/services/import-tasks";
@@ -19,14 +20,16 @@ import { getCourse, getTopic, listCourses } from "@/services/catalog";
 import { chapterList, topicList, type WriteContext } from "@/db/queries/catalog";
 import { getImport, getImportResult } from "@/services/imports";
 import { receiveAndReview } from "@/services/ai-review";
-import { getAttempt, getQuestion, listQuestions } from "@/services/questions";
-import { searchLibrary } from "@/services/search";
+import { getAttempt, getQuestion, listQuestions, statementFingerprint } from "@/services/questions";
+import { searchLibrary, searchTerms } from "@/services/search";
 import { assetManagement } from "@/services/asset-cleanup";
-import { getAsset } from "@/services/assets";
+import { getAsset, uploadImage, uploadMathModel } from "@/services/assets";
 import { readChapter } from "@/services/content-catalog";
 import { executeContentOperations, executeIndependentCreates, getLatestContentOperation, undoLatestContentOperation } from "@/services/content-operations";
 import { solutionIndex } from "@/services/solution-organization";
 import { sha256 } from "@/lib/hash";
+import { inlineSvgPath, svgMime } from "@/lib/inline-svg";
+import { mathModelPath } from "@/lib/math-model-reference";
 import { solutionAnnotationPositions } from "@/lib/solution-anchors";
 
 export { knowledgeMcpTools } from "@/domain/knowledge-mcp";
@@ -34,6 +37,7 @@ export { knowledgeMcpTools } from "@/domain/knowledge-mcp";
 type Context = { ownerId: string; origin: string };
 
 async function search(args: unknown, { ownerId, origin }: Context) {
+  if (args && typeof args === "object" && Object.hasOwn(args, "importLookup")) return importLookup(args, origin);
   const { items, nextCursor } = await searchLibrary(ownerId, mcpSearchInput.parse(args));
   return {
     items: items.map(({ id, kind, title, courseId, courseName, chapterId, chapterTitle, difficulty, excerpt, matchSource, href }) => ({
@@ -41,6 +45,33 @@ async function search(args: unknown, { ownerId, origin }: Context) {
       href: new URL(href, origin).href,
     })),
     nextCursor,
+  };
+}
+
+async function importLookup(args: unknown, origin: string) {
+  const { importLookup: { question, topic, course, limit } } = mcpImportLookupInput.parse(args);
+  const statement = question?.statementMd.replace(/\r\n?/g, "\n").trim() ?? "";
+  const hash = question ? await statementFingerprint(statement) : null;
+  const [questions, topics, courses] = await Promise.all([
+    question ? importQuestionRows({ statement, hash, title: question.title, terms: searchTerms(question.query), limit }) : [],
+    topic ? importTopicRows(topic, searchTerms(topic.query), limit) : [],
+    course ? importCourseRows(course.query, searchTerms(course.query), limit) : [],
+  ]);
+  return {
+    questions: questions.slice(0, limit).map(({ relatedTopics, ...row }) => ({
+      ...row, relatedTopics: JSON.parse(relatedTopics),
+      matchType: row.matchReason === "exact_statement" ? "exact" : row.matchReason === "title_and_statement" ? "similar" : "related",
+      href: new URL(`/questions/${row.id}`, origin).href,
+    })),
+    topics: topics.map(({ chapterPath, ...row }) => ({
+      ...row, chapterPath: JSON.parse(chapterPath), matchType: row.matchReason === "title" ? "similar" : "related",
+      href: new URL(`/topics/${row.id}`, origin).href,
+    })),
+    courses: courses.map((row) => ({
+      ...row, matchType: row.matchReason === "title" ? "similar" : "related",
+      href: new URL(`/courses/${row.id}`, origin).href,
+    })),
+    hasMoreExactQuestions: questions[limit]?.matchReason === "exact_statement",
   };
 }
 
@@ -220,6 +251,28 @@ async function recentOperation(args: unknown, { ownerId, origin }: Context) {
   return absoluteChanges(await undoLatestContentOperation(operationId, ctx), origin);
 }
 
+async function uploadSvg(args: unknown, { ownerId, origin }: Context) {
+  const { svg, alt, filename, idempotencyKey } = mcpSvgInput.parse(args);
+  const bytes = new TextEncoder().encode(svg);
+  const digest = await sha256(bytes);
+  const ctx = await directContext(ownerId, "upload-svg", { filename, digest, alt }, idempotencyKey);
+  const { id: assetId } = await uploadImage(bytes.buffer, svgMime, filename, digest, ctx);
+  const path = inlineSvgPath(assetId);
+  const markdown = `![${alt.replace(/[\\\[\]]/g, "\\$&")}](${path})`;
+  return { assetId, markdown, href: new URL(path, origin).href };
+}
+
+async function uploadModel(args: unknown, { ownerId, origin }: Context) {
+  const { model, caption, idempotencyKey } = mcpMathModelInput.parse(args);
+  const bytes = new TextEncoder().encode(JSON.stringify(model));
+  const digest = await sha256(bytes);
+  const ctx = await directContext(ownerId, "upload-model", { digest, caption }, idempotencyKey);
+  const { id: assetId } = await uploadMathModel(bytes.buffer, digest, ctx);
+  const path = mathModelPath(assetId);
+  const markdown = `[${caption.replace(/[\x21-\x2f\x3a-\x40\x5b-\x60\x7b-\x7e]/g, "\\$&")}](${path})`;
+  return { assetId, markdown, href: new URL(path, origin).href };
+}
+
 async function proposeImport(args: unknown, { ownerId, origin }: Context) {
   const inputArgs = mcpProposalInput.parse(args);
   const quick = inputArgs.quick === undefined ? undefined : await prepareQuickImport(inputArgs.quick);
@@ -354,6 +407,8 @@ export async function callKnowledgeMcpTool(name: string, args: unknown, context:
     case "save_knowledge_content": return directWrite("save", args, context);
     case "delete_knowledge_content": return directWrite("delete", args, context);
     case "recent_knowledge_operation": return recentOperation(args, context);
+    case "upload_knowledge_svg": return uploadSvg(args, context);
+    case "upload_knowledge_math_model": return uploadModel(args, context);
     default: throw new Problem(404, "TOOL_NOT_FOUND", "找不到该工具。");
   }
 }

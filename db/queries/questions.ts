@@ -4,6 +4,7 @@ import type { AtomicStatement } from "@/db/atomic";
 import { filterSolutionTopics } from "@/domain/solution";
 import { getDb } from "@/db";
 import { advanceEpoch, writeReceipt, type WriteContext } from "@/db/queries/catalog";
+import { mathModelMime } from "@/lib/math-model-reference";
 import {
   assetLinks, attempts, chapters, contentRevisions, courses, learningStates,
   provenanceLinks, questions, questionTopics, reviewItems, reviewSessions, sources, topics,
@@ -328,6 +329,7 @@ export function questionPrecondition(write: QuestionRecordWrite, ctx: WriteConte
       WHERE NOT EXISTS (
         SELECT 1 FROM assets
         WHERE id = requested.value AND created_by = ${ctx.actorId} AND status = 'ready' AND deleted_at IS NULL
+          AND mime_type <> ${mathModelMime}
       )
     )
     AND (${Boolean(row.statementMd.trim())} OR ${originalAssetIds.length > 0})`;

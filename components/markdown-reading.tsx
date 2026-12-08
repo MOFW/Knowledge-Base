@@ -3,7 +3,8 @@ import type { ReactNode } from "react";
 import renderMarkdown from "react-markdown";
 import type { FeaturedExample } from "@/domain/question-topic";
 import { scopedId } from "@/lib/reading-anchor";
-import { markdownOptions } from "./markdown";
+import { noteMathMarkdown } from "@/lib/note-math";
+import { markdownOptions, noteRehypePlugins } from "./markdown";
 
 export type ReadingHeading = { id: string; label: string; level: number };
 
@@ -140,9 +141,17 @@ function placeExamples(
     })).sort((a, b) => a.position.slot - b.position.slot || a.position.order - b.position.order ||
       a.example.displayOrder - b.example.displayOrder || a.example.questionId.localeCompare(b.example.questionId));
     const slots = new Map<number, number>();
+    let previousSlot: number | undefined;
+    let groupIndex = -1;
     for (const { example, position } of arranged) {
-      if (!slots.has(position.slot)) slots.set(position.slot, groups.push([]) - 1);
-      groups[slots.get(position.slot)!].push(example);
+      if (previousSlot === undefined || tree.children.slice(previousSlot, position.slot).some(
+        (node) => node.type === "element" || node.type === "text" && node.value.trim(),
+      )) {
+        groupIndex = groups.push([]) - 1;
+        slots.set(position.slot, groupIndex);
+      }
+      previousSlot = position.slot;
+      groups[groupIndex].push(example);
     }
     for (const [slot, group] of [...slots].reverse()) {
       tree.children.splice(slot, 0, { type: "element", tagName: "div", properties: { dataExampleSlot: group }, children: [] });
@@ -160,26 +169,31 @@ export function prepareReading(source: string, topicId?: string, exampleContent?
   const groups: FeaturedExample[][] = [];
   const body = renderMarkdown({
     ...markdownOptions,
-    children: source,
-    rehypePlugins: [[collectHeadings, headings, Boolean(topicId)], ...markdownOptions.rehypePlugins, markReadingParagraphs,
+    children: noteMathMarkdown(source),
+    rehypePlugins: [[collectHeadings, headings, Boolean(topicId)], ...noteRehypePlugins, markReadingParagraphs,
       [placeExamples, placements, groups, exampleContent?.examples ?? []],
       ...(topicId ? [[scopeReading, topicId] as [typeof scopeReading, string]] : [])],
     ...(topicId && { urlTransform: (url: string, key: string) => key === "src" && readingImagePath.test(url) ? url : markdownOptions.urlTransform(url, key) }),
     components: {
       ...markdownOptions.components,
       ...(topicId && {
-        img: ({ src, alt }) => typeof src === "string" && readingImagePath.test(src)
+        img: (props) => typeof props.src === "string" && readingImagePath.test(props.src)
           ? <span className="course-reading-image">
-            <span className="course-reading-image-fallback">{alt || "图片"} · <a href={src} target="_blank" rel="noreferrer">打开原图</a></span>
+            <span className="course-reading-image-fallback">{props.alt || "图片"} · <a href={props.src} target="_blank" rel="noreferrer">打开原图</a></span>
             {/* eslint-disable-next-line @next/next/no-img-element -- owner-authenticated local asset */}
-            <img src={src} alt={alt ?? ""} loading="lazy" decoding="async" onError={(event) => { event.currentTarget.hidden = true; }} />
+            <img src={props.src} alt={props.alt ?? ""} loading="lazy" decoding="async" onError={(event) => { event.currentTarget.hidden = true; }} />
           </span>
-          : <span>{alt ? `[图片：${alt}]` : "[图片]"}</span>,
+          : markdownOptions.components.img(props),
       }),
       ...(exampleContent && {
         div: ({ node, ...props }) => {
           const group = node?.properties.dataExampleSlot;
-          return typeof group === "number" ? <>{groups[group].map(exampleContent.render)}</> : <div {...props} />;
+          return typeof group === "number"
+            ? <div className="featured-example-group">
+              {source.trim() && <p className="featured-group-label">精选例题</p>}
+              {groups[group].map(exampleContent.render)}
+            </div>
+            : <div {...props} />;
         },
       }),
     },

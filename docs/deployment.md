@@ -15,7 +15,7 @@ HKB targets a private ChatGPT Site. Access to Sites and MCP depends on account a
 3. Sign in with the intended owner account at `/owner-setup` and enter the code. Remove the setup secret and redeploy the same version. Verify owner access and rejection of other users. Restrict the Site to the owner. Connect the Site's own MCP app in ChatGPT and verify read and write with disposable data. MCP can modify and delete data.
 4. `DEEPSEEK_API_KEY` is optional. The local MCP token and `local_seedy` identity are only for local testing. The hosted Worker must stay behind Sites dispatch, the boundary that supplies trusted identity headers; never expose it directly with forgeable identity headers.
 
-**Verification scope:** An independent snapshot passed clean local installation, build, empty D1 migrations, startup and basic MCP read/write tests. A separate owner-private Site deployed the snapshot with only its own project ID added. Its first deployment succeeded with MCP capability, ChatGPT sign-in and one-time owner binding succeeded, and the home page showed an empty course list. Hosted MCP read/write and independent unauthorized-user rejection were not verified. Platform workflow and availability may change; consult [Sites data and connections](https://learn.chatgpt.com/docs/sites/data-and-connections) and [Sites management](https://learn.chatgpt.com/docs/sites/managing-a-site).
+**Verification scope:** An earlier independent snapshot passed clean local installation, build, empty D1 migrations, startup and basic MCP read/write tests. A separate owner-private Site deployed the snapshot with only its own project ID added. Its first deployment succeeded with MCP capability, ChatGPT sign-in and one-time owner binding succeeded, and the home page showed an empty course list. Hosted MCP read/write and independent unauthorized-user rejection were not verified. Platform workflow and availability may change; consult [Sites data and connections](https://learn.chatgpt.com/docs/sites/data-and-connections) and [Sites management](https://learn.chatgpt.com/docs/sites/managing-a-site).
 
 ## 中文
 
@@ -27,3 +27,9 @@ HKB 面向私有 ChatGPT Site，Sites 和 MCP 的可用性取决于账号与平�
 4. `DEEPSEEK_API_KEY` 可选。本地 MCP token 与 `local_seedy` 仅供本机测试。托管 Worker 必须位于提供可信身份头的 Sites 分发层之后，不可直接暴露可伪造身份头的 Worker。
 
 **验证范围：** 独立快照已通过本地全新安装、构建、空 D1 迁移、启动及 MCP 基本读写。另建的所有者私有 Site 以该快照加自己的项目 ID 部署成功，平台报告 MCP 已启用，ChatGPT 登录与一次性 owner 绑定成功，首页显示空课程。托管 MCP 读写和另一用户的拒绝访问尚未验证。平台流程与可用性可能变化，参阅上方 Sites 官方文档。
+
+## Upgrading an existing installation / 升级已有安装
+
+Back up the database and assets before upgrading. Test migrations 0018 and 0019 on a copy of the existing database before applying them to an installation. Migration 0019 builds an FTS search projection from existing content; its runtime and resource requirements depend on data volume. Verify search results and indexed document counts after migration. The projection is derived from source tables, which remain authoritative. Do not run the demo seed on an existing or hosted database.
+
+升级前备份数据库和资产，先在已有数据库的副本上验证 0018 和 0019。0019 从已有内容构建全文搜索投影，执行时间和资源消耗取决于数据量；迁移后核对搜索结果和索引数量。投影可从业务源表重建，源表仍是权威数据。不要对已有或托管数据库执行演示 seed。

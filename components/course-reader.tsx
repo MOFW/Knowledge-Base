@@ -2,7 +2,7 @@
 
 import { memo, useMemo, useRef } from "react";
 import { BookOpen, ChevronLeft, ChevronRight, Ellipsis } from "lucide-react";
-import { readingDirectory, type DirectoryEntry } from "@/lib/directory";
+import { chapterTrail, readingDirectory, type DirectoryEntry } from "@/lib/directory";
 import { chapterReadingId, courseReadingHref, scopedId } from "@/lib/reading-anchor";
 import type { ReadingBody, ReadingChapter, ReadingNote } from "@/lib/reading-window";
 import { AppLink } from "./app-link";
@@ -12,23 +12,22 @@ import { prepareReading } from "./markdown-reading";
 import { NoteSupplement } from "./note-supplement";
 import { useCourseStream } from "./use-course-stream";
 
-const pageTitle = "课程阅读";
-
-const Note = memo(function Note({ note, headings, first, courseId, ownerId }: {
-  note: ReadingBody; headings?: DirectoryEntry[]; first: boolean; courseId: string; ownerId: string;
+const Note = memo(function Note({ note, headings, trail, first, courseId, ownerId, returnAnchor }: {
+  note: ReadingBody; headings?: DirectoryEntry[]; trail?: ReadingChapter[]; first: boolean; courseId: string; ownerId: string; returnAnchor?: string;
 }) {
-  const root = headings?.[0]?.depth === 0 ? headings[0] : undefined;
-  const subchapters = root ? headings?.slice(1) : headings;
   return <section className="continuous-section" data-reading-note={note.id}>
-    {root && <h2 className="continuous-chapter" id={chapterReadingId(root.id)} tabIndex={-1}>{root.title}</h2>}
-    {!!subchapters?.length && <h2 className="continuous-subchapters">{subchapters.map(({ id, title }, index) => <span key={id}>
-      {index > 0 && <span aria-hidden="true"> / </span>}<span id={chapterReadingId(id)} tabIndex={-1}>{title}</span>
-    </span>)}</h2>}
     <article id={scopedId(note.id, "topic-start")} className="continuous-note" tabIndex={-1}>
+      {!!trail?.length && <p className="continuous-chapter-path">{trail.map(({ id, title }, index) => {
+        const boundary = headings?.some((entry) => entry.id === id);
+        return <span key={id}>
+          {index > 0 && <span aria-hidden="true"> / </span>}
+          <span id={boundary ? chapterReadingId(id) : undefined} tabIndex={boundary ? -1 : undefined}>{title}</span>
+        </span>;
+      })}</p>}
       {first ? <h1>{note.title}</h1> : <h2>{note.title}</h2>}
-      {!note.bodyMd.trim() && <p className="empty">这篇笔记还没有正文。</p>}
-      {prepareReading(note.bodyMd, note.id, { examples: note.examples, render: (example) =>
-        <FeaturedExample key={example.questionId} example={example} ownerId={ownerId} courseId={courseId} topicId={note.id} />,
+      {!note.bodyMd.trim() && !note.examples.length && !note.supplementMd?.trim() && <p className="reading-empty-note">这篇笔记暂无学习内容。</p>}
+      {(note.bodyMd.trim() || note.examples.length > 0) && prepareReading(note.bodyMd, note.id, { examples: note.examples, render: (example) =>
+        <FeaturedExample key={example.questionId} example={example} ownerId={ownerId} courseId={courseId} topicId={note.id} returnAnchor={returnAnchor} />,
       }).body}
       <NoteSupplement source={note.supplementMd} />
     </article>
@@ -53,7 +52,8 @@ export function CourseReader({ courseId, ownerId, name, chapters, notes, initial
       list.push(entry);
       boundaries.set(entry.topicId, list);
     }
-    return { entries, boundaries, paths };
+    const trails = new Map(chapters.map(({ id }) => [id, chapterTrail(chapters, id)]));
+    return { entries, boundaries, paths, trails };
   }, [chapters, notes]);
   const currentIndex = notes.findIndex(({ id }) => id === view.activeId);
   const current = notes[currentIndex] ?? initial;
@@ -69,16 +69,15 @@ export function CourseReader({ courseId, ownerId, name, chapters, notes, initial
   }
 
   return <div className="continuous-layout">
-    <nav className="continuous-masthead" aria-label="课程阅读位置">
-      <CourseReturnLink courseId={courseId}><BookOpen size={18} aria-hidden="true" />{name}</CourseReturnLink>
-      <span>{pageTitle}</span>
-    </nav>
-    <ReadingRail continuous readingSource={{ ownerId, courseId }} directory={<CourseDirectory courseId={courseId} currentTopic={current.id} currentChapter={current.chapterId}
-      entries={directory.entries} jump={(id, chapterId) => {
-        if (!controller.current) return false;
-        controller.current.jump(id, chapterId);
-        return true;
-      }} />} />
+    <div className="continuous-masthead">
+      <nav aria-label="课程阅读位置"><CourseReturnLink courseId={courseId}><BookOpen size={18} aria-hidden="true" />{name}</CourseReturnLink></nav>
+      <ReadingRail continuous readingSource={{ ownerId, courseId }} directory={<CourseDirectory courseId={courseId} currentTopic={current.id} currentChapter={current.chapterId}
+        entries={directory.entries} jump={(id, chapterId) => {
+          if (!controller.current) return false;
+          controller.current.jump(id, chapterId);
+          return true;
+        }} />} />
+    </div>
     <div className="continuous-stream" ref={stream} onClickCapture={(event) => controller.current?.anchorClick(event)}>
       <div ref={before} className="continuous-edge">
         {view.edges.before && <button className="button" onClick={() => controller.current?.retry("before")}>
@@ -86,7 +85,8 @@ export function CourseReader({ courseId, ownerId, name, chapters, notes, initial
         </button>}
       </div>
       {view.bodies.map((note, index) => <Note key={note.id} note={note} first={index === 0} headings={directory.boundaries.get(note.id)}
-        courseId={courseId} ownerId={ownerId} />)}
+        trail={note.chapterId ? directory.trails.get(note.chapterId) : undefined} courseId={courseId} ownerId={ownerId}
+        returnAnchor={view.returnedExample?.topicId === note.id ? view.returnedExample.anchor : undefined} />)}
       <div ref={after} className="continuous-edge">
         {view.edges.after && <button className="button" onClick={() => controller.current?.retry("after")}>
           {view.edges.after.stale ? "重新载入课程" : "重试加载后文"}

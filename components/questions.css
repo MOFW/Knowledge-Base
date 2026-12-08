@@ -3,11 +3,10 @@
 .study-crumbs, .question-study-layout { max-width: 55rem; margin-inline: auto; }
 .question-paper.reading { max-width: none; padding: clamp(16px, 3.5vw, 42px); border-radius: 5px; }
 .question-paper .reading-head { display: flex; justify-content: space-between; align-items: flex-start; gap: .65rem; border: 0; padding: 0; margin-bottom: 1rem; }
-.question-paper .reading-head h1 { font-size: clamp(1.65rem, 3.3vw, 2.45rem); line-height: 1.45; text-wrap: balance; }
-.question-statement > .markdown { line-height: 1.9; }
+.question-paper .reading-head h1 { font-size: var(--reading-title-size); font-weight: var(--reading-title-weight); line-height: var(--reading-heading-leading); text-wrap: balance; }
 .question-answer { min-width: 0; border-block-start: 1px solid var(--line); margin-block-start: 1.5rem; padding-block-start: 1.15rem; }
-.question-answer > h2 { font-size: clamp(1.25rem, 2.3vw, 1.6rem); margin: 0 0 .85rem; }
-.question-answer .solution-prose, .question-statement > .markdown { font-size: clamp(1rem, .95rem + .2vw, 1.105rem); }
+.question-answer > h2 { font-size: var(--reading-heading-1); font-weight: var(--reading-heading-weight); line-height: var(--reading-heading-leading); margin: 0 0 .85rem; }
+.question-metadata :is(.version, .question-source) { font-size: var(--reading-meta-size); }
 .question-footer { margin-block-start: 2rem; border-block-start: 1px solid var(--line); padding-block-start: 1rem; }
 .question-footer-actions { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: .25rem 1rem; }
 .question-learning-record { margin-inline-start: auto; min-inline-size: 0; max-inline-size: 100%; }
@@ -88,7 +87,6 @@
 .attempt-insight { border-inline-start-color: var(--primary); }
 .attempt-card > summary:hover { color: var(--primary); }
 .solution-reader, .solution-prose, .solution-note, .solution-passage { min-width: 0; }
-.solution-prose { line-height: 1.92; }
 .solution-prose > .solution-passage + .solution-passage { margin-block-start: .85em; }
 .solution-passage > h3 { margin-block: 1.2em .45em; }
 .solution-progress { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; margin-block-end: .55em; }

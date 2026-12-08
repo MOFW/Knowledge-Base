@@ -23,8 +23,12 @@ type SearchRow = SearchCursor & {
   solutionMatch: number;
   excerpt: string;
 };
+type SearchPlan = "indexed" | "overflow";
+const searchHitLimit = 512;
+const useIndex = sql`(SELECT count(*) FROM search_hits) <= ${searchHitLimit}`;
 
 const activeCourse = sql`c.deleted_at IS NULL AND c.archived_at IS NULL`;
+const overflowSource = sql`search_overflow CROSS JOIN`;
 const courseText = [sql`c.name`, sql`c.description_md`];
 const topicText = [sql`t.title`, sql`t.summary_md`, sql`t.body_md`];
 const solutionText = sql`coalesce(
@@ -45,10 +49,30 @@ export function searchChapters() {
     .orderBy(chapters.sortOrder, chapters.id).all();
 }
 
-function containsAllTerms(fragments: SQL[], terms: string[]) {
+export function containsAllTerms(fragments: SQL[], terms: string[]) {
   if (!terms.length) return sql`1`;
-  const occurrences = fragments.map((text) => sql`coalesce(instr(lower(${text}), terms.word), 0) > 0`);
+  const word = terms.length === 1 ? sql`lower(${terms[0]})` : sql`terms.word`;
+  const occurrences = fragments.map((text) => sql`coalesce(instr(lower(${text}), ${word}), 0) > 0`);
+  if (terms.length === 1) return sql`(${sql.join(occurrences, sql` OR `)})`;
   return sql`NOT EXISTS (SELECT 1 FROM terms WHERE NOT (${sql.join(occurrences, sql` OR `)}))`;
+}
+
+// A single required term is a superset filter even when other terms match an
+// attempt and its parent question separately. The original predicates verify it.
+export function searchFtsTerm(terms: string[], primaryOnly = false) {
+  const needle = terms.reduce((best, term) =>
+    !term.includes("\0") && [...term].length > [...best].length ? term : best, "");
+  if ([...needle].length < 3) return null;
+  const phrase = '"' + needle.replaceAll('"', '""') + '"';
+  return (primaryOnly ? "primary_text : " : "{primary_text secondary_text} : ") + phrase;
+}
+
+export function searchFtsRows(phrase: string) {
+  // Separate MATCH scans keep the NUL compatibility branch independent of the
+  // column-filtered trigram phrase. D1's trigram plan may push down column filters.
+  return sql`SELECT kind, id, question_id FROM search_fts WHERE search_fts MATCH lower(${phrase})
+    UNION ALL
+    SELECT kind, id, question_id FROM search_fts WHERE search_fts MATCH 'lookup_key : "contains-nul"'`;
 }
 
 function beforeRow(kind: SearchKind, updatedAt: SQL, id: SQL, before?: SearchCursor) {
@@ -70,17 +94,18 @@ function coursesMatching(filters: SearchFilters) {
     ORDER BY c.updated_at DESC, c.id LIMIT ${filters.limit}`;
 }
 
-function topicsMatching(filters: SearchFilters) {
+function topicsMatching(filters: SearchFilters, plan?: SearchPlan) {
   const conditions = [activeCourse, sql`t.deleted_at IS NULL`, beforeRow("topic", sql`t.updated_at`, sql`t.id`, filters.before),
     containsAllTerms(topicText, filters.terms)];
   if (filters.courseId) conditions.push(sql`t.course_id = ${filters.courseId}`);
   if (filters.chapterId) conditions.push(sql`ch.id = ${filters.chapterId}`);
   if (filters.topicIds.length) conditions.push(sql`t.id IN (SELECT value FROM selected_topics)`);
+  if (plan === "indexed") conditions.unshift(useIndex, sql`t.id IN (SELECT id FROM search_hits WHERE kind = 'topic')`);
   return sql`
     SELECT 'topic' AS kind, t.id, t.title, t.updated_at,
       c.id AS course_id, coalesce(c.name, '未归类') AS course_name, ch.id AS chapter_id, ch.title AS chapter_title,
       NULL AS difficulty, NULL AS mastery, NULL AS attempt_id
-    FROM topics AS t LEFT JOIN courses AS c ON c.id = t.course_id
+    FROM ${plan === "overflow" ? overflowSource : sql``} topics AS t LEFT JOIN courses AS c ON c.id = t.course_id
     LEFT JOIN chapters AS ch ON ch.id = t.chapter_id AND ch.deleted_at IS NULL
     WHERE ${and(...conditions)} ORDER BY t.updated_at DESC, t.id LIMIT ${filters.limit}`;
 }
@@ -118,11 +143,14 @@ function questionFilters(filters: SearchFilters) {
   return conditions;
 }
 
-function questionsMatching(ownerId: string, filters: SearchFilters) {
+function questionsMatching(ownerId: string, filters: SearchFilters, plan?: SearchPlan) {
+  const conditions = questionFilters(filters);
+  if (plan === "indexed") conditions.unshift(useIndex, sql`q.id IN (SELECT question_id FROM search_hits WHERE question_id IS NOT NULL)`);
+  const attemptFragments = filters.terms.length === 1 ? attemptText : [...questionText, ...attemptText];
   const matchedAttempt = filters.terms.length ? sql`CASE WHEN ${containsAllTerms(questionText, filters.terms)} THEN '' ELSE (
     SELECT a.id FROM attempts AS a
     WHERE a.question_id = q.id AND a.user_id = ${ownerId} AND a.deleted_at IS NULL
-      AND ${containsAllTerms([...questionText, ...attemptText], filters.terms)}
+      AND ${containsAllTerms(attemptFragments, filters.terms)}
     ORDER BY a.created_at DESC, a.id DESC LIMIT 1
   ) END` : sql`''`;
 
@@ -134,9 +162,9 @@ function questionsMatching(ownerId: string, filters: SearchFilters) {
     FROM (
       SELECT q.id, q.title, q.updated_at, c.id AS course_id, coalesce(c.name, '未归类') AS course_name,
         q.difficulty, ls.mastery, ${matchedAttempt} AS matched_attempt
-      FROM questions AS q LEFT JOIN courses AS c ON c.id = q.primary_course_id
+      FROM ${plan === "overflow" ? overflowSource : sql``} questions AS q LEFT JOIN courses AS c ON c.id = q.primary_course_id
       LEFT JOIN learning_states AS ls ON ls.question_id = q.id AND ls.user_id = ${ownerId} AND ls.deleted_at IS NULL
-      WHERE ${and(...questionFilters(filters))}
+      WHERE ${and(...conditions)}
     ) AS matched
     WHERE matched.matched_attempt IS NOT NULL ORDER BY matched.updated_at DESC, matched.id LIMIT ${filters.limit}`;
 }
@@ -148,10 +176,18 @@ function joinedText(fragments: SQL[]) {
 export async function searchRows(ownerId: string, filters: SearchFilters) {
   const questionOnly = filters.difficulty !== undefined || filters.mastery || filters.isMistake !== undefined || filters.dueBefore;
   const includes = (kind: SearchKind) => !filters.kind || filters.kind === kind;
+  // A narrow relational filter already bounds the work without a global FTS list.
+  const fts = filters.courseId || filters.chapterId || filters.topicIds.length ? null : searchFtsTerm(filters.terms);
   const branches = [];
   if (!questionOnly && includes("course") && !filters.chapterId && !filters.topicIds.length) branches.push(coursesMatching(filters));
-  if (!questionOnly && includes("topic")) branches.push(topicsMatching(filters));
-  if (includes("question")) branches.push(questionsMatching(ownerId, filters));
+  if (!questionOnly && includes("topic")) {
+    branches.push(topicsMatching(filters, fts ? "indexed" : undefined));
+    if (fts) branches.push(topicsMatching(filters, "overflow"));
+  }
+  if (includes("question")) {
+    branches.push(questionsMatching(ownerId, filters, fts ? "indexed" : undefined));
+    if (fts) branches.push(questionsMatching(ownerId, filters, "overflow"));
+  }
   if (!branches.length) return [];
 
   const combined = sql.join(branches.map((branch) => sql`SELECT * FROM (${branch})`), sql` UNION ALL `);
@@ -159,6 +195,8 @@ export async function searchRows(ownerId: string, filters: SearchFilters) {
   return getDb().all<SearchRow>(sql`
     WITH terms AS (SELECT lower(value) AS word FROM json_each(${JSON.stringify(filters.terms)})),
     selected_topics AS (SELECT value FROM json_each(${JSON.stringify(filters.topicIds)})),
+    ${fts ? sql`search_hits AS MATERIALIZED (${searchFtsRows(fts)} LIMIT ${searchHitLimit + 1}),
+      search_overflow AS MATERIALIZED (SELECT 1 WHERE NOT ${useIndex}),` : sql``}
     page AS MATERIALIZED (
       SELECT * FROM (${combined}) ORDER BY updated_at DESC, kind, id LIMIT ${filters.limit}
     ),

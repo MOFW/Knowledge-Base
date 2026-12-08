@@ -4,6 +4,8 @@ import { getDb } from "@/db";
 import type { WriteContext } from "@/db/queries/catalog";
 import { commitManagement, epochIs, ids } from "@/db/queries/content-deletion";
 import { Problem } from "@/domain/problem";
+import { svgMime } from "@/lib/inline-svg";
+import { mathModelMime } from "@/lib/math-model-reference";
 import { existingResult, requireWriteAccess } from "@/services/writes";
 
 const removableStatus = sql`(a.status IN ('ready', 'deleted') OR
@@ -31,7 +33,7 @@ function activeReferences(assetIds: SQL, ownerId: string, bulk = true) {
   // An original can be detached unless this would leave a question without a statement.
   return sql`
     WITH selected_assets AS MATERIALIZED (
-      SELECT id, sha256 FROM assets WHERE id IN ${assetIds} AND created_by = ${ownerId} AND status = 'ready'
+      SELECT id, sha256, mime_type FROM assets WHERE id IN ${assetIds} AND created_by = ${ownerId} AND status = 'ready'
     ), linked(assetId, href, title, kind) AS (
       SELECT a.id, CASE WHEN q.deleted_at IS NULL THEN '/questions/' || q.id || '/edit' ELSE '/manage/question/' || q.id END,
         q.title, CASE WHEN l.role = 'original' AND trim(q.statement_md, char(9, 10, 13, 32)) = '' AND NOT EXISTS (
@@ -63,6 +65,9 @@ function activeReferences(assetIds: SQL, ownerId: string, bulk = true) {
         WHERE json_extract(c.event_json, '$.evidence.assetId') = a.id
       UNION ALL SELECT a.id, NULL, '最近一轮操作可恢复的附件', 'undo'
         FROM selected_assets a JOIN content_undo_assets p ON p.asset_id = a.id
+      UNION ALL SELECT a.id, NULL, '历史版本中的正文插图或模型', 'text'
+        FROM selected_assets a JOIN content_revisions r ON instr(r.snapshot_json, '/api/v1/assets/' || a.id) > 0
+        WHERE a.mime_type IN (${svgMime}, ${mathModelMime})
     )
     SELECT * FROM linked UNION SELECT * FROM in_text UNION SELECT * FROM drafts`;
 }

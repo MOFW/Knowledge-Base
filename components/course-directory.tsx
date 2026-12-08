@@ -1,13 +1,16 @@
 "use client";
 
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { ListTree, Search, X } from "lucide-react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { ListTree, Pin, PinOff, Search, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { matchesDirectory, type DirectoryEntry } from "@/lib/directory";
 import { browserNavigation } from "@/lib/browser-history";
 import { courseReadingHref } from "@/lib/reading-anchor";
 import { readExampleVisit, type ExampleSource } from "@/lib/example-return";
+import { findReadingBlock, readingLine } from "@/lib/reading-window";
 import { AppLink } from "./app-link";
+
+const dockedDirectory = "(min-width: 70rem)";
 
 export function ReadingRail({ directory, children, continuous = false, readingSource }: {
   directory?: ReactNode; children?: ReactNode; continuous?: boolean;
@@ -16,69 +19,107 @@ export function ReadingRail({ directory, children, continuous = false, readingSo
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLElement>(null);
+  const rail = useRef<HTMLElement>(null);
+  const preserved = useRef<{ element: HTMLElement; top: number } | null>(null);
   const [state, setState] = useState<"initial" | "open" | "closed">("initial");
+  const [pinned, setPinned] = useState(false);
   const open = state === "open";
   const ownerId = readingSource?.ownerId;
   const courseId = readingSource?.courseId ?? null;
   const topicId = readingSource?.topicId;
   const hasDirectory = Boolean(directory);
+  const preferenceKey = `hkb-directory-pinned:${ownerId}`;
 
   useLayoutEffect(() => {
     if (!ownerId || !hasDirectory) return;
+    const media = matchMedia(dockedDirectory);
+    let fixed = false;
+    try { fixed = localStorage.getItem(preferenceKey) === "true"; } catch { /* Browser storage is optional. */ }
     const frame = requestAnimationFrame(() => {
-      if (readExampleVisit(ownerId, courseId, topicId)?.directoryOpen) setState("open");
+      setPinned(fixed);
+      if ((fixed && media.matches) || readExampleVisit(ownerId, courseId, topicId)?.directoryOpen) setState("open");
     });
     return () => cancelAnimationFrame(frame);
-  }, [ownerId, courseId, topicId, hasDirectory]);
+  }, [ownerId, courseId, topicId, hasDirectory, preferenceKey]);
 
   useLayoutEffect(() => {
-    if (!open || !panel.current) return;
-    locateCurrent(panel.current.querySelector(".browse-list"));
+    const anchor = preserved.current;
+    preserved.current = null;
+    if (anchor?.element.isConnected) {
+      window.scrollBy({ top: anchor.element.getBoundingClientRect().top - anchor.top, behavior: "instant" });
+    }
+    if (open && panel.current) locateCurrent(panel.current.querySelector(".browse-list"));
   }, [open]);
+
+  const changeOpen = useCallback((next: boolean) => {
+    const layout = rail.current?.closest(".continuous-layout, .textbook-layout");
+    if (scrollY && layout && matchMedia(dockedDirectory).matches) {
+      const toolbarBottom = rail.current?.closest(".continuous-masthead")?.getBoundingClientRect().bottom;
+      const line = toolbarBottom === undefined ? readingLine() : Math.min(readingLine(), toolbarBottom + 56);
+      const sections = Array.from(layout.querySelectorAll<HTMLElement>("[data-reading-note], #topic-start"));
+      const active = sections.reverse().find((section) => section.getBoundingClientRect().top <= line) ?? sections.at(-1);
+      if (active) {
+        const { element } = findReadingBlock(active, line);
+        preserved.current = { element, top: element.getBoundingClientRect().top };
+      }
+    }
+    setState(next ? "open" : "closed");
+  }, []);
+
+  function setPreference(value: boolean) {
+    setPinned(value);
+    if (ownerId) try { localStorage.setItem(preferenceKey, String(value)); } catch { /* Browser storage is optional. */ }
+  }
 
   useEffect(() => {
     if (!open) return;
     function escape(event: KeyboardEvent) {
       if (event.key !== "Escape" || event.isComposing || event.defaultPrevented) return;
       event.preventDefault();
-      setState("closed");
-      trigger.current?.focus({ preventScroll: true });
+      trigger.current?.click();
     }
-    function outside(event: PointerEvent) {
-      if (event.target instanceof Node && !panel.current?.contains(event.target) && !trigger.current?.contains(event.target)) {
-        setState("closed");
+    function outside(event: MouseEvent) {
+      const path = event.composedPath();
+      if ((!pinned || !matchMedia(dockedDirectory).matches) && panel.current && trigger.current &&
+          !path.includes(panel.current) && !path.includes(trigger.current)) {
+        changeOpen(false);
       }
     }
     window.addEventListener("keydown", escape);
-    window.addEventListener("pointerdown", outside);
+    window.addEventListener("click", outside);
     return () => {
       window.removeEventListener("keydown", escape);
-      window.removeEventListener("pointerdown", outside);
+      window.removeEventListener("click", outside);
     };
-  }, [open]);
+  }, [open, pinned, changeOpen]);
 
   function close() {
-    setState("closed");
+    if (pinned && matchMedia(dockedDirectory).matches) setPreference(false);
+    changeOpen(false);
     trigger.current?.focus({ preventScroll: true });
   }
 
-  return <aside className={continuous ? "reading-rail continuous-rail" : "reading-rail"} aria-label={continuous ? "课程导航" : "笔记工具"}>
+  return <aside ref={rail} className={continuous ? "reading-rail continuous-rail" : "reading-rail"} aria-label={continuous ? "课程导航" : "笔记工具"}>
     {directory && <div className="reading-directory">
-      <button type="button" ref={trigger} className="reading-rail-icon" title="课程目录" aria-label="课程目录"
+      <button type="button" ref={trigger} className="reading-rail-icon directory-trigger"
+        title={open ? "关闭课程目录" : "课程目录"} aria-label={open ? "关闭课程目录" : "课程目录"}
         aria-expanded={open} aria-controls={id} onMouseDown={continuous ? (event) => {
           if (event.button !== 0) return;
           event.preventDefault();
           event.currentTarget.focus({ preventScroll: true });
-        } : undefined} onClick={open ? close : () => setState("open")}>
+        } : undefined} onClick={open ? close : () => changeOpen(true)}>
         {open ? <X size={19} aria-hidden="true" /> : <ListTree size={19} aria-hidden="true" />}
       </button>
       <section className="course-directory-panel" id={id} aria-labelledby={id + "-title"} hidden={!open} ref={panel}>
         <header className="course-directory-head"><h2 id={id + "-title"}>课程目录</h2>
-          <button type="button" className="reading-rail-icon" aria-label="关闭课程目录" onClick={close}><X size={17} aria-hidden="true" /></button>
+          {ownerId && <button type="button" className="reading-rail-icon directory-pin" aria-label="固定课程目录"
+            aria-pressed={pinned} title={pinned ? "取消固定课程目录" : "固定课程目录"} onClick={() => setPreference(!pinned)}>
+            {pinned ? <PinOff size={17} aria-hidden="true" /> : <Pin size={17} aria-hidden="true" />}
+          </button>}
         </header>
         {state !== "initial" && <div onClick={(event) => {
-          if ((!continuous || matchMedia("(max-width: 69.999rem)").matches) &&
-              event.defaultPrevented && event.target instanceof Element && event.target.closest("a[data-app-link]")) close();
+          if ((!continuous || !pinned || !matchMedia(dockedDirectory).matches) &&
+              event.defaultPrevented && event.target instanceof Element && event.target.closest("a[data-app-link]")) setState("closed");
         }}>{directory}</div>}
       </section>
     </div>}
@@ -120,12 +161,12 @@ export function CourseDirectory({ courseId, currentTopic, currentChapter, entrie
     if (!searching) locateCurrent(list.current, true);
   }, [currentTopic, searching]);
 
-  function row({ kind, id, title, path, topicId }: DirectoryEntry, children?: ReactNode) {
+  function row({ kind, id, title, path, topicId, depth }: DirectoryEntry, children?: ReactNode) {
     const chapterId = kind === "chapter" ? id : undefined;
     const current = kind === "topic" && id === currentTopic ? "page" : chapterId && chapterId === currentChapter ? "location" : undefined;
     const className = "browse-row contents-" + kind;
     const label = <span><Highlight label={title} query={query} />{searching && path && <small>{path}</small>}</span>;
-    return <li key={kind + id}>
+    return <li key={kind + id} data-directory-depth={!searching && kind === "chapter" ? Math.min(2, depth) : undefined}>
       {topicId ? <AppLink className={className} href={courseReadingHref(courseId, topicId, undefined, chapterId)}
         aria-current={current}
         onNavigate={jump ? (event) => {

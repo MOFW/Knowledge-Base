@@ -41,7 +41,7 @@ function finishCapture(ctx: WriteContext) {
   const owner = ctx.actorId;
   return [
     sql`DELETE FROM content_undo_changes WHERE owner_id = ${owner} AND before_json IS after_json`,
-    // Pin registered attachments, source images and protected image URLs that restoration can reintroduce.
+    // Pin registered attachments, source images and protected inline assets that restoration can reintroduce.
     sql`INSERT INTO content_undo_assets (owner_id, asset_id)
       SELECT ${owner}, a.id FROM assets a WHERE a.created_by = ${owner}
         AND (a.status = 'ready' OR (a.status = 'quarantined' AND json_extract(a.extra_json, '$.undoHeld') = 1)) AND (

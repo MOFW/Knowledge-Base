@@ -14,7 +14,10 @@ import {
 type Direction = "before" | "after";
 type LocationState = { ownerId: string; courseId: string; position: ReadingLocation; opened?: string[] };
 type Failure = { stale: boolean };
-type View = { bodies: ReadingBody[]; activeId: string; loading?: boolean; jumpFailed?: Failure; edges: Partial<Record<Direction, Failure>> };
+type View = {
+  bodies: ReadingBody[]; activeId: string; loading?: boolean; jumpFailed?: Failure;
+  edges: Partial<Record<Direction, Failure>>; returnedExample?: Pick<ReadingLocation, "topicId" | "anchor">;
+};
 type Elements = {
   stream: RefObject<HTMLDivElement | null>;
   before: RefObject<HTMLDivElement | null>;
@@ -66,7 +69,11 @@ export function useCourseStream(
     let jumpLoading = false;
     let lastJump: Landing | undefined;
     let landing: Landing | undefined;
+    let returnedExample: View["returnedExample"];
     let pin: { element: HTMLElement; top: number } | undefined;
+    let examplePin: { id: string; top: number } | undefined;
+    let viewportPin: typeof pin;
+    let viewportWidth = innerWidth;
     let changing = false;
     let frame = 0;
     let timer = 0;
@@ -75,7 +82,7 @@ export function useCourseStream(
     let initialized = false;
 
     function publish() {
-      if (!disposed) setView({ bodies, activeId: notes[active].id, loading: jumpLoading, jumpFailed, edges });
+      if (!disposed) setView({ bodies, activeId: notes[active].id, loading: jumpLoading, jumpFailed, edges, returnedExample });
     }
 
     const bodyKey = (note: ReadingNote) => `${note.id}:${note.rowVersion}`;
@@ -116,6 +123,16 @@ export function useCourseStream(
 
     function activeSection() {
       const line = readingLine();
+      const scroller = document.scrollingElement;
+      if (scroller && scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop <= 1) {
+        // Short notes near the bottom can be fully visible without reaching the reading line.
+        if (lastJump?.focus && lastJump.location.topicId === notes[active].id) {
+          const chosen = currentSection(active);
+          const bounds = chosen?.getBoundingClientRect();
+          if (bounds && bounds.bottom > line && bounds.top < innerHeight - 48) return chosen;
+        }
+        if (scroller.scrollTop > 0 && start + bodies.length === notes.length) return currentSection(notes.length - 1) ?? undefined;
+      }
       let section: HTMLElement | undefined;
       for (const candidate of stage!.querySelectorAll<HTMLElement>("[data-reading-note]")) {
         if (section && candidate.getBoundingClientRect().top > line) break;
@@ -149,7 +166,7 @@ export function useCourseStream(
       }
     }
 
-    function scrollToLanding({ location: target, startOfPage, focus }: Landing) {
+    function scrollToLanding({ location: target, startOfPage, focus, exampleVisit }: Landing) {
       const section = currentSection(indices.get(target.topicId)!);
       if (!section) return;
       const element = readingTarget(target, section);
@@ -167,7 +184,12 @@ export function useCourseStream(
         const exact = scopedId(target.topicId, target.anchor.split("~").at(-1)!);
         const usedFallback = !target.entryAnchor && element.id !== exact;
         const offset = usedFallback ? startOffset() : target.offset;
-        window.scrollBy({ top: element.getBoundingClientRect().top - readingLine() + offset, behavior: "instant" });
+        const top = readingLine() - offset;
+        window.scrollBy({ top: element.getBoundingClientRect().top - top, behavior: "instant" });
+        // A short initial stream can clamp the return until adjacent notes arrive.
+        if (exampleVisit && !usedFallback && Math.abs(element.getBoundingClientRect().top - top) > 1) {
+          examplePin = { id: element.id, top };
+        }
       }
       if (focus) {
         if (!element.matches("a, button, [tabindex]")) element.tabIndex = -1;
@@ -197,8 +219,15 @@ export function useCourseStream(
           consumeExampleVisit();
         }
       }
-      else if (pin?.element.isConnected) {
-        window.scrollBy({ top: pin.element.getBoundingClientRect().top - pin.top, behavior: "instant" });
+      else {
+        const example = examplePin && document.getElementById(examplePin.id);
+        const anchor = example && examplePin ? { element: example, top: examplePin.top } : pin;
+        if (anchor?.element.isConnected) {
+          window.scrollBy({ top: anchor.element.getBoundingClientRect().top - anchor.top, behavior: "instant" });
+        }
+        if (examplePin && (!example || Math.abs(example.getBoundingClientRect().top - examplePin.top) <= 1)) {
+          examplePin = undefined;
+        }
       }
       changing = false;
       landing = undefined;
@@ -209,6 +238,7 @@ export function useCourseStream(
     function reveal(target: Landing, { replaceWindow = false } = {}) {
       const index = indices.get(target.location.topicId);
       if (index === undefined) return;
+      examplePin = undefined;
       lastJump = target;
       generation += 1;
       const intent = generation;
@@ -224,6 +254,7 @@ export function useCourseStream(
         active = index!;
         if (!resident || replaceWindow) { start = index!; bodies = [body]; }
         landing = target;
+        returnedExample = target.exampleVisit ? target.location : undefined;
         changing = true;
         publish();
       }
@@ -278,6 +309,10 @@ export function useCourseStream(
       frame = 0;
       if (!initialized || changing || jumpLoading || jumpFailed || !stage!.getClientRects().length || location.pathname !== path) return;
       const section = activeSection();
+      if (section) {
+        const { element } = findReadingBlock(section);
+        viewportPin = { element, top: element.getBoundingClientRect().top };
+      }
       const index = section ? indices.get(section.dataset.readingNote!) : undefined;
       if (index !== undefined && index !== active) { active = index; publish(); }
       const bounds = { top: before.current!.getBoundingClientRect().top, bottom: after.current!.getBoundingClientRect().top };
@@ -349,6 +384,16 @@ export function useCourseStream(
       if (location.pathname === path) reveal(targetFromUrl());
     }
 
+    function resized() {
+      if (viewportWidth !== innerWidth && scrollY && !changing && !jumpLoading && viewportPin?.element.isConnected) {
+        window.scrollBy({ top: viewportPin.element.getBoundingClientRect().top - viewportPin.top, behavior: "instant" });
+      }
+      viewportWidth = innerWidth;
+      schedule();
+    }
+
+    function clearExamplePin() { examplePin = undefined; }
+
     function disclosureChanged(event: Event) {
       const node = event.target;
       if (!(node instanceof HTMLDetailsElement) || !node.id) return;
@@ -379,7 +424,10 @@ export function useCourseStream(
       reveal(targetFromUrl(), { replaceWindow: true });
     });
     window.addEventListener("scroll", schedule, { passive: true });
-    window.addEventListener("resize", schedule, { passive: true });
+    window.addEventListener("resize", resized, { passive: true });
+    window.addEventListener("wheel", clearExamplePin, { passive: true });
+    window.addEventListener("pointerdown", clearExamplePin, { passive: true });
+    window.addEventListener("keydown", clearExamplePin);
     window.addEventListener("popstate", traverse);
     window.addEventListener("pagehide", save);
     document.addEventListener("click", save, true);
@@ -392,7 +440,10 @@ export function useCourseStream(
       clearTimeout(timer);
       for (const { abort } of requests.values()) abort.abort();
       window.removeEventListener("scroll", schedule);
-      window.removeEventListener("resize", schedule);
+      window.removeEventListener("resize", resized);
+      window.removeEventListener("wheel", clearExamplePin);
+      window.removeEventListener("pointerdown", clearExamplePin);
+      window.removeEventListener("keydown", clearExamplePin);
       window.removeEventListener("popstate", traverse);
       window.removeEventListener("pagehide", save);
       document.removeEventListener("click", save, true);

@@ -2,17 +2,15 @@
 
 Updated: 2026-12-08
 
-## Public source
+## Current public snapshot
 
-This repository contains an independently reviewed source snapshot of Knowledge Base. It supports continuous course reading, selected examples, expandable solution explanations, and MCP-assisted content organization. See the README for setup and the current verification limits.
+The public source includes continuous course reading, selected examples and solution follow-ups, MCP-assisted content operations and undo, indexed search and import discovery, and on-demand SVG illustrations and interactive mathematical models. The visualization features were tested in a separate development environment before this snapshot.
 
-The repository was renamed to Knowledge Base. The public snapshot is older than subsequent development; the items below are not claims about features already available here.
+Local verification covers type checking, lint, production build, MCP operations including SVG and mathematical models, and migrations 0018–0019 on a copy of an existing local database. Hosted MCP read/write and rejection of another user remain unverified for the independent deployment. Existing installations should back up data and test the migrations on a copy before upgrading; see [deployment](docs/deployment.md).
 
-## Development to review for a future snapshot
+## Further work
 
-- Further reading and navigation refinements, including example layout and returning to the reading position.
-- Search and import discovery improvements, including full-text indexing and recoverable index backfill. Database migration and upgrade paths need separate review and validation.
-- On-demand SVG illustrations and interactive mathematical models. These have been tested in a separate test environment and have not yet been released to the production environment.
-- Review the current changes for public distribution, then verify installation, upgrades, build, and affected workflows before updating the public source.
+- Verify an independent hosted deployment, MCP read/write, and unauthorized-user rejection for this snapshot.
+- Continue improving accessibility, visualization, deployment and recovery based on real use.
 
-Track this work in [issue #1](https://github.com/MOFW/Knowledge-Base/issues/1). This is a progress record, not a release schedule or a guarantee that every item will ship unchanged.
+[Issue #1](https://github.com/MOFW/Knowledge-Base/issues/1) tracks this snapshot. This record is not a release schedule.

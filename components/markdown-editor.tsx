@@ -6,8 +6,8 @@ import { Check, Eye, PencilLine, Save } from "lucide-react";
 
 const Preview = lazy(() => import("./markdown").then(({ Markdown }) => ({ default: Markdown })));
 
-export function MarkdownEditor({ label, name, value, onChange, rows = 8, placeholder }: {
-  label: string; name: string; value: string; onChange: (value: string) => void; rows?: number; placeholder?: string;
+export function MarkdownEditor({ label, name, value, onChange, rows = 8, placeholder, noteBody }: {
+  label: string; name: string; value: string; onChange: (value: string) => void; rows?: number; placeholder?: string; noteBody?: boolean;
 }) {
   const id = useId();
   const input = useRef<HTMLTextAreaElement>(null);
@@ -49,7 +49,7 @@ export function MarkdownEditor({ label, name, value, onChange, rows = 8, placeho
         aria-describedby={`${id}-help`} spellCheck={false} placeholder={placeholder} value={value} onChange={(event) => onChange(event.target.value)} />
     </div>
     {preview && <div className="editor-preview" role="region" aria-label={`${label}预览`} tabIndex={0} style={{ minBlockSize: surfaceHeight }}>
-      {value.trim() ? <Suspense fallback={<p className="empty" role="status">正在加载预览…</p>}><Preview source={value} /></Suspense> : <p className="empty">暂无内容。</p>}
+      {value.trim() ? <Suspense fallback={<p className="empty" role="status">正在加载预览…</p>}><Preview source={value} noteBody={noteBody} /></Suspense> : <p className="empty">暂无内容。</p>}
     </div>}
     <p className="field-hint" id={`${id}-help`}>Markdown · <code>$…$</code> 行内公式 · <code>$$…$$</code> 独立公式</p>
   </div>;
@@ -61,8 +61,8 @@ export function MarkdownHelp() {
     <div>
       <p>使用 <code>## 小节标题</code> 组织笔记；表格、列表与代码块沿用 Markdown 语法。长公式可用 <code>aligned</code> 分行。</p>
       <pre>{"$$\n\\begin{aligned}\nf(x) &= x^2 + 2x + 1 \\\\\n     &= (x+1)^2\n\\end{aligned}\n$$"}</pre>
-      <p>定义、定理、证明、例题、注意与补充可以用以下写法。证明和补充会默认折叠。</p>
-      <pre>{"> [!定理] 定理名称\n> 在这里记录定理与公式。\n\n> [!证明]\n> 在这里展开推导过程。"}</pre>
+      <p>正文中的定理证明、公式推导、原理解释、方法与技巧、补充说明可以就地折叠。标记单独占一行，内容每行（含空行）以 <code>&gt;</code> 开头，标题会自动显示。</p>
+      <pre>{"> [!定理] 定理名称\n> 在这里记录定理与公式。\n\n> [!定理证明]\n> 在这里记录证明。"}</pre>
     </div>
   </details>;
 }

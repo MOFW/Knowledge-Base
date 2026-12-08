@@ -10,6 +10,12 @@ Knowledge Base 是面向 ChatGPT 学习场景的个人知识库，把学习对�
 
 项目针对 ChatGPT、Codex 和 ChatGPT Sites 设计，以个人使用为主；平台功能取决于账户及权限，不承诺支持其他 AI 客户端或托管环境。DeepSeek 审核是可选功能。
 
+## 最近更新
+
+搜索支持索引检索和收录查重。笔记和题解支持经过校验的 SVG 插图与按需加载的交互数学模型。可视化功能已在独立开发环境测试；每个托管部署仍需单独验证 MCP 读写和其他用户的访问拒绝。
+
+升级已有数据库前请备份数据，并先在副本上验证 0018–0019 迁移。详见[部署和升级说明](docs/deployment.md)。
+
 ## 开始使用
 
 需要 Node.js 22.13 或更新版本及 npm。依次运行 `npm run install:ci`、`npm run db:migrate`、`npm run dev -- --hostname 127.0.0.1`，打开终端显示的本机地址。本地开发身份需要 `npm run db:seed`，该命令也写入示例课程，切勿在部署数据库运行。本地开发认证仅用于本机回环地址。创建私有 Site 前请阅读[部署和 MCP](docs/deployment.md)。
@@ -18,6 +24,6 @@ Knowledge Base 是面向 ChatGPT 学习场景的个人知识库，把学习对�
 
 项目采用 [MIT 许可证](LICENSE)。第三方组件仍适用各自许可证，见[第三方声明](THIRD_PARTY_NOTICES.md)。
 
-独立源码快照已在本地验证安装、构建、空 D1 迁移、启动和 MCP 基本操作。独立私有 Site 已部署且所有者登录成功；托管 MCP 读写与其他用户访问拒绝尚未验证。详见[部署说明](docs/deployment.md)。
+此前的独立源码快照已在本地验证安装、构建、空 D1 迁移、启动和 MCP 基本操作。独立私有 Site 已部署且所有者登录成功；托管 MCP 读写与其他用户访问拒绝尚未验证。详见[部署说明](docs/deployment.md)。
 
 [Project progress](PROGRESS.md)

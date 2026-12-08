@@ -111,7 +111,7 @@ export function TopicEditor({ courseId, chapters, topic, defaultChapter, courses
         </div>
       </details>}
       <label>摘要<textarea name="summaryMd" rows={2} maxLength={2700} defaultValue={topic?.summaryMd} /></label>
-      <MarkdownEditor name="bodyMd" label="正文" value={bodyMd} rows={16}
+      <MarkdownEditor name="bodyMd" label="正文" value={bodyMd} rows={16} noteBody
         onChange={(value) => { setBody(value); draft.markDirty(); }} />
       <MarkdownHelp />
       <details className="editor-section">

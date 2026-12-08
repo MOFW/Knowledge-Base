@@ -1,10 +1,11 @@
-import { and, desc, eq, getTableColumns, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, inArray, isNull, ne, or, sql, type SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import { getDb } from "@/db";
 import { approvalGuard, queueReviews, type AiApproval } from "./ai-review";
 import { advanceEpoch, catalogMutations, catalogPrecondition, writeReceipt, type CatalogWrite, type WriteContext } from "@/db/queries/catalog";
 import { questionMutations, questionPrecondition, type QuestionRecordWrite } from "@/db/queries/questions";
+import { exactQuestionIds } from "@/db/queries/question-matches";
 import {
   assets, attempts, chapters, courses, importAttemptRefs, importBatches, importBatchKeys, importItems,
   aiReviews, importQuestionRefs, importReviews, importTopicRefs, provenanceLinks, questionTopics, questions, retainedImportNotes, sources, systemState, topicRelations, topics,
@@ -13,6 +14,7 @@ import { contextImportNamespace } from "@/domain/context-reference";
 import { historyImportNamespace } from "@/domain/history-reference";
 import { importReviewStatuses } from "@/domain/import-status";
 import { isTopicCandidate, type ImportCandidate, type TopicImportCandidate } from "@/domain/imports";
+import { mathModelMime } from "@/lib/math-model-reference";
 
 export type BatchRow = typeof importBatches.$inferSelect;
 export type ItemRow = typeof importItems.$inferSelect;
@@ -125,7 +127,7 @@ export function importCatalog(ownerId: string, namespace: string, items: ItemRow
     db.select({ id: chapters.id, courseId: chapters.courseId, title: chapters.title, slug: chapters.slug, parentId: chapters.parentId })
       .from(chapters).innerJoin(courses, eq(courses.id, chapters.courseId)).where(and(liveCourse, isNull(chapters.deletedAt))),
     db.select({ id: assets.id, storageKey: assets.storageKey, sha256: assets.sha256, byteSize: assets.byteSize, mimeType: assets.mimeType }).from(assets)
-      .where(and(eq(assets.createdBy, ownerId), eq(assets.status, "ready"), isNull(assets.deletedAt),
+      .where(and(eq(assets.createdBy, ownerId), eq(assets.status, "ready"), isNull(assets.deletedAt), ne(assets.mimeType, mathModelMime),
         sql`(${inJson(assets.id, assetIds)} OR ${inJson(assets.sha256, imageHashes)})`))
       .orderBy(assets.createdAt, assets.id),
     db.select({ externalId: importQuestionRefs.externalId, questionId: importQuestionRefs.questionId, title: questions.title,
@@ -163,21 +165,21 @@ function inJson(column: SQL | SQLiteColumn, values: string[]) {
 export type Fingerprint = { statementHash: string | null; statement: string; imageHashes: string[]; title: string; courseId: string | null };
 function similarQuestions(input: Fingerprint, exclude?: string) {
   const { statementHash, statement, imageHashes, title, courseId } = input;
+  const branches = [
+    sql`SELECT id, 0 AS priority FROM (${exactQuestionIds(statementHash, statement)})`,
+    sql`SELECT id, 2 AS priority FROM questions WHERE deleted_at IS NULL
+      AND primary_course_id = ${courseId} AND lower(trim(title)) = lower(${title})`,
+  ];
+  if (imageHashes.length) branches.push(sql`
+    SELECT l.question_id AS id, 1 AS priority
+    FROM assets AS a JOIN asset_links AS l ON l.asset_id = a.id
+    WHERE ${inJson(sql`a.sha256`, imageHashes)} AND a.status = 'ready' AND l.role = 'original'`);
   return sql`
     SELECT q.id, q.title, q.row_version AS version, substr(q.statement_md, 1, 240) AS excerpt,
-      CASE
-        WHEN (${statementHash} IS NOT NULL AND ((q.fingerprint_version = 1 AND q.statement_hash = ${statementHash})
-          OR (q.statement_hash IS NULL AND trim(replace(replace(q.statement_md, char(13)||char(10), char(10)), char(13), char(10)),
-            char(9)||char(10)||char(32)) = ${statement}))) THEN 'statement'
-        WHEN EXISTS (
-          SELECT 1 FROM asset_links l JOIN assets a ON a.id = l.asset_id
-          WHERE l.question_id = q.id AND l.role = 'original' AND a.status = 'ready' AND ${inJson(sql`a.sha256`, imageHashes)}
-        ) THEN 'image'
-        WHEN q.primary_course_id = ${courseId} AND lower(trim(q.title)) = lower(${title}) THEN 'title'
-      END AS reason
-    FROM questions q LEFT JOIN courses c ON c.id = q.primary_course_id
-    WHERE q.deleted_at IS NULL AND c.deleted_at IS NULL AND c.archived_at IS NULL AND q.id IS NOT ${exclude ?? null}
-    AND reason IS NOT NULL`;
+      CASE hits.priority WHEN 0 THEN 'statement' WHEN 1 THEN 'image' ELSE 'title' END AS reason
+    FROM (SELECT id, min(priority) AS priority FROM (${sql.join(branches, sql` UNION ALL `)}) GROUP BY id) AS hits
+    JOIN questions AS q ON q.id = hits.id LEFT JOIN courses AS c ON c.id = q.primary_course_id
+    WHERE q.deleted_at IS NULL AND c.deleted_at IS NULL AND c.archived_at IS NULL AND q.id IS NOT ${exclude ?? null}`;
 }
 
 export type Duplicate = { id: string; title: string; version: number | null; excerpt: string; courseId?: string | null;

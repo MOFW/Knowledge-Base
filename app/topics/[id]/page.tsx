@@ -16,6 +16,7 @@ import { featuredExamplesQuery } from "@/db/queries/question-topics";
 import { idSchema } from "@/domain/catalog";
 import { contextImportNamespace, contextSourceLabel } from "@/domain/context-reference";
 import { historyImportNamespace } from "@/domain/history-reference";
+import { searchQuery } from "@/domain/search";
 import { chapterHref, chapterTrail, groupDirectory, readingDirectory } from "@/lib/directory";
 import { OwnerPage } from "@/lib/owner-page";
 import { courseReadingHref } from "@/lib/reading-anchor";
@@ -95,9 +96,12 @@ async function Sources({ id, ownerId }: { id: string; ownerId: string }) {
   </>;
 }
 
-export default async function TopicPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function TopicPage({ params, searchParams }: {
+  params: Promise<{ id: string }>; searchParams: Promise<{ match?: string | string[] }>;
+}) {
   const { id } = await params;
-  return <OwnerPage returnTo={`/topics/${id}`}>
+  const match = searchQuery.safeParse((await searchParams).match).data;
+  return <OwnerPage returnTo={`/topics/${id}${match ? `?${new URLSearchParams({ match })}` : ""}`}>
     {async (ownerId, timezone) => {
       if (!idSchema.safeParse(id).success) notFound();
       const topic = await getTopic(id);
@@ -136,10 +140,11 @@ export default async function TopicPage({ params }: { params: Promise<{ id: stri
                 {topic.summaryMd && <div className="reading-summary"><Markdown source={topic.summaryMd} /></div>}
                 <div className="note-meta">
                   <p className="version">更新于 <time dateTime={topic.updatedAt}>{new Intl.DateTimeFormat("zh-CN", { timeZone: timezone, dateStyle: "medium" }).format(new Date(topic.updatedAt))}</time></p>
-                  <ReadingPosition ownerId={ownerId} topicId={id} headingIds={reading.headings.map((heading) => heading.id)} />
+                  <ReadingPosition ownerId={ownerId} topicId={id} headingIds={reading.headings.map((heading) => heading.id)} searchMatch={match} />
                 </div>
               </header>
-              {!topic.bodyMd.trim() && <p className="empty">这篇笔记还没有正文。</p>}
+              {!topic.bodyMd.trim() && !examples.length && !topic.summaryMd.trim() && !topic.supplementMd?.trim() &&
+                <p className="reading-empty-note">这篇笔记暂无学习内容。</p>}
               {reading.body}
               <NoteSupplement source={topic.supplementMd} />
             </article>

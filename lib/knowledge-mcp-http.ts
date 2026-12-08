@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { authenticateMcp, authorizeSitesMcp, checkMcpOrigin } from "@/adapters/mcp-identity";
-import { zodInputDetails } from "@/domain/input-details";
+import { fieldValue, inputPointer, valueType, zodInputDetails } from "@/domain/input-details";
 import { knowledgeMcpInstructions as instructions } from "@/domain/knowledge-mcp";
 import { Problem } from "@/domain/problem";
 import { privateHeaders, readBody } from "@/lib/http";
@@ -8,7 +8,7 @@ import { callKnowledgeMcpTool, knowledgeMcpTools } from "@/services/knowledge-mc
 
 const protocolVersions = ["2025-11-25", "2025-06-18"];
 const sitesProtocolVersion = "2026-07-28";
-const serverInfo = { name: "knowledge-base", title: "Knowledge Base", version: "0.3.6" };
+const serverInfo = { name: "knowledge-base", title: "Knowledge Base", version: "0.4.2" };
 const rpcBodyLimit = 904_096; // 900,000-byte import plus the JSON-RPC envelope.
 const object = z.custom<Record<string, unknown>>((value) => value !== null && typeof value === "object" && !Array.isArray(value));
 const messageSchema = z.object({
@@ -34,6 +34,40 @@ function rpcError(id: string | number | null, code: number, message: string, sta
 
 function rpcResult(id: string | number, result: Record<string, unknown>) {
   return Response.json({ jsonrpc: "2.0", id, result }, { headers: privateHeaders });
+}
+
+function collectSchemaFields() {
+  const fields = new Set<string>();
+  const visited = new WeakSet<object>();
+  function visit(schema: unknown) {
+    if (!schema || typeof schema !== "object" || visited.has(schema)) return;
+    visited.add(schema);
+    if ("properties" in schema && schema.properties && typeof schema.properties === "object") {
+      for (const key of Object.keys(schema.properties)) fields.add(key);
+    }
+    for (const child of Object.values(schema)) visit(child);
+  }
+  for (const tool of knowledgeMcpTools) visit(tool.inputSchema);
+  return fields;
+}
+const knownInputFields = collectSchemaFields();
+
+function validationLog(error: z.ZodError, args: unknown) {
+  return error.issues.slice(0, 12).map((issue) => {
+    const path = inputPointer(issue.path.map((part) =>
+      typeof part === "number" || knownInputFields.has(part) ? part : "<unknown>")) || "/";
+    if (issue.code === "unrecognized_keys") {
+      return { path, code: issue.code,
+        keys: issue.keys.slice(0, 12).map((key) => knownInputFields.has(key) ? key : "<unknown>") };
+    }
+    return {
+      path, code: issue.code, actual: valueType(fieldValue(args, issue.path)),
+      ...(issue.code === "invalid_type" && { expected: issue.expected }),
+      ...(issue.code === "invalid_string" && { rule: typeof issue.validation === "string" ? issue.validation : "format" }),
+      ...(issue.code === "too_small" && typeof issue.minimum === "number" && { minimum: issue.minimum }),
+      ...(issue.code === "too_big" && typeof issue.maximum === "number" && { maximum: issue.maximum }),
+    };
+  });
 }
 
 function safeError(error: unknown, requestId: string, args?: unknown) {
@@ -118,11 +152,13 @@ async function handleRpc(request: Request, authorize: () => Promise<ToolContext>
     }
     case "server/discover":
       if (!sites) return rpcError(id, -32601, "Method not found.");
+      console.info("HKB MCP discovery", { method, version: serverInfo.version });
       return respond({ supportedVersions: [sitesProtocolVersion], capabilities: { tools: {} }, instructions });
     case "ping":
       return respond({});
     case "tools/list":
       if (params?.cursor !== undefined) return rpcError(id, -32602, "Invalid tools cursor.");
+      if (sites) console.info("HKB MCP discovery", { method, version: serverInfo.version });
       return respond({ tools: knowledgeMcpTools });
     case "tools/call": {
       const context = await authorize();
@@ -130,14 +166,32 @@ async function handleRpc(request: Request, authorize: () => Promise<ToolContext>
       if (!input.success) return rpcError(id, -32602, "Invalid tool call parameters.");
       const { name, arguments: args = {} } = input.data;
       if (!knowledgeMcpTools.some((tool) => tool.name === name)) return rpcError(id, -32602, "Unknown tool.");
-      const respondToCall = (data: Record<string, unknown>, errorCode?: string) => {
+      const startedAt = performance.now();
+      const contextScope = name === "get_knowledge_context"
+        ? ["courses", "courseId", "topicId", "questionId", "chapterId", "attemptId", "assetId", "assets"]
+          .find((field) => Object.hasOwn(args, field))
+        : undefined;
+      const respondToCall = (data: Record<string, unknown>, errorCode?: string, diagnostics?: ReturnType<typeof validationLog>) => {
         const serialized = JSON.stringify(data);
         if (sites) {
-          // Counts and status only. Do not log learning content or tool arguments.
+          // Use schema-owned field names, never input values or free-form validation messages.
           const bytes = new TextEncoder();
+          const receiptOutcome = data.outcome;
           console.info("HKB MCP call", {
             requestId, tool: name, argumentBytes: bytes.encode(JSON.stringify(args)).byteLength,
             resultBytes: bytes.encode(serialized).byteLength, outcome: errorCode ?? "ok",
+            elapsedMs: Math.round(performance.now() - startedAt),
+            ...(contextScope && { contextScope }),
+            ...(contextScope && { contextView: ["summary", "edit", "directory", "delete_scope", "attempts", "solution_index"]
+              .find((view) => view === args.view) ?? "default" }),
+            ...(name === "search_knowledge_base" && {
+              searchMode: Object.hasOwn(args, "importLookup") ? "import" : "library",
+              resultCount: [data.items, data.questions, data.topics, data.courses]
+                .reduce<number>((count, group) => count + (Array.isArray(group) ? group.length : 0), 0),
+            }),
+            ...(typeof receiptOutcome === "string" && ["apply", "preview", "skipped", "undo"].includes(receiptOutcome)
+              && { receiptOutcome }),
+            ...(diagnostics && { validation: diagnostics }),
           });
         }
         return respond({ ...(errorCode ? { isError: true } : {}),
@@ -149,9 +203,8 @@ async function handleRpc(request: Request, authorize: () => Promise<ToolContext>
         return respondToCall(data);
       } catch (error) {
         const { data } = safeError(error, requestId, args);
-        // Keep correlation metadata only. Field paths and messages can contain client-supplied keys.
         if (name === "propose_learning_import") console.info("Learning import proposal rejected", requestId, data.error.code);
-        return respondToCall(data, data.error.code);
+        return respondToCall(data, data.error.code, sites && error instanceof z.ZodError ? validationLog(error, args) : undefined);
       }
     }
     default:

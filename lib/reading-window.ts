@@ -9,15 +9,16 @@ export type ReadingChapter = { id: string; title: string; parentId: string | nul
 export const readingLine = () => Math.min(156, innerHeight / 3);
 const blocks = ".textbook-prose :is(h1,h2,h3,h4,h5,h6,p,[data-featured-example])[id]";
 
-export function findReadingBlock(section: HTMLElement) {
-  const topicId = section.dataset.readingNote!;
-  const prefix = scopedId(topicId, "");
+export function findReadingBlock(section: HTMLElement, line = readingLine()) {
+  const topicId = section.dataset.readingNote;
+  const prefix = topicId ? scopedId(topicId, "") : "";
   let anchor = "topic-start";
   let sectionAnchor = anchor;
   let element = section.querySelector<HTMLElement>(".continuous-note") ?? section;
   for (const block of section.querySelectorAll<HTMLElement>(blocks)) {
     if (block.closest("details:not([open])") || !block.getClientRects().length) continue;
-    if (block.getBoundingClientRect().top > readingLine()) break;
+    if (block.parentElement?.closest("[data-featured-example]")) continue;
+    if (block.getBoundingClientRect().top > line) break;
     const local = block.id.slice(prefix.length);
     if (block.hasAttribute("data-featured-example")) {
       anchor = local;

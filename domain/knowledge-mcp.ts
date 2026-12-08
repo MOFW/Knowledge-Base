@@ -2,11 +2,14 @@ import { z } from "zod";
 import importV1 from "@/contracts/question-import-v1.schema.json";
 import importV11 from "@/contracts/question-import-v1.1.schema.json";
 import importV12 from "@/contracts/learning-import-v1.2.schema.json";
-import { idSchema } from "@/domain/catalog";
+import { idSchema, markdown } from "@/domain/catalog";
 import { gapKinds, segmentRelations, segmentStates, taskCoverage, taskSpeakers, taskUnitKinds } from "@/domain/import-task";
 import { quickImportSchema } from "@/domain/quick-learning-import";
-import { searchInput } from "@/domain/search";
+import { searchInput, searchQuery } from "@/domain/search";
 import { mcpContentTools } from "@/domain/mcp-content";
+import { maxSvgBytes } from "@/lib/inline-svg";
+import { mathFunctions, maxExpressionLength } from "@/lib/math-expression";
+import { mathModelSchema, modelColors } from "@/domain/math-model";
 
 const limit = z.number().int().min(1).max(100);
 export const mcpSearchInput = searchInput.pick({
@@ -15,6 +18,20 @@ export const mcpSearchInput = searchInput.pick({
 }).extend({
   limit: limit.optional(), difficulty: z.number().int().min(1).max(5).optional(), isMistake: z.boolean().optional(),
 }).strict();
+export const mcpImportLookupInput = z.object({
+  importLookup: z.object({
+    question: z.object({
+      statementMd: markdown(131_072),
+      title: z.string().trim().min(1).max(200).optional(),
+      query: searchQuery.optional(),
+    }).strict().refine((item) => Boolean(item.statementMd.trim() || item.title || item.query)).optional(),
+    topic: z.object({ query: searchQuery.refine(Boolean), courseId: idSchema.optional(), chapterId: idSchema.optional() })
+      .strict().optional(),
+    course: z.object({ query: searchQuery.refine(Boolean) }).strict().optional(),
+    limit: z.number().int().min(1).max(5).default(5),
+  }).strict().refine(({ question, topic, course }) => Boolean(question || topic || course)),
+}).strict();
+export type ImportLookup = z.infer<typeof mcpImportLookupInput>["importLookup"];
 export const mcpContextInput = z.union([
   z.object({ topicId: idSchema, limit: limit.optional(), cursor: searchInput.shape.cursor,
     view: z.enum(["edit", "summary"]).optional() }).strict(),
@@ -353,6 +370,38 @@ const quickProposal = object({
 });
 
 const readOnly = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
+const lookupQuery = { type: "string", maxLength: 120, description: "Up to eight required, space-separated keywords." };
+const lookupInput = { ...object({
+  question: object({
+    statementMd: { type: "string", maxLength: 131072, description: "Literal statement Markdown for cross-course duplicate checking." },
+    title: { type: "string", maxLength: 200 },
+    query: { ...lookupQuery, description: "Distinctive statement terms or a compact formula for related candidates." },
+  }, ["statementMd"]),
+  topic: object({ query: lookupQuery, courseId: id, chapterId: id }, ["query"]),
+  course: object({ query: lookupQuery }),
+  limit: { ...integer, minimum: 1, maximum: 5, default: 5 },
+}, []), anyOf: [{ required: ["question"] }, { required: ["topic"] }, { required: ["course"] }] };
+const lookupCandidate = { id, title: string, rowVersion: version, excerpt: string, href };
+const lookupPlacement = { courseId: nullable(id), courseName: string };
+const importLookupResult = object({
+  questions: array(object({
+    ...lookupCandidate, ...lookupPlacement,
+    matchType: strings(["exact", "similar", "related"]),
+    matchReason: strings(["exact_statement", "statement_terms", "title_and_statement", "title", "text_terms"]),
+    relatedTopics: array(object({ id, title: string, courseId: nullable(id) })),
+  })),
+  topics: array(object({
+    ...lookupCandidate, ...lookupPlacement,
+    matchType: strings(["similar", "related"]),
+    matchReason: strings(["title", "title_terms", "summary_terms", "body_terms"]),
+    chapterPath: array(object({ id, title: string })),
+  })),
+  courses: array(object({
+    ...lookupCandidate, matchType: strings(["similar", "related"]),
+    matchReason: strings(["title", "text_terms"]),
+  })),
+  hasMoreExactQuestions: boolean,
+});
 
 const solutionCandidateShape = [
   'For newly written content, solution_document.body and optional key_techniques each take one {"origin":"ai_generated","markdown":"..."} object. Do not send an array or add evidence to these ai_generated objects.',
@@ -363,19 +412,69 @@ const solutionCandidateShape = [
 ].join(" ");
 
 export const knowledgeMcpInstructions = [
-  "Use the direct tools to organize what the learner discussed. Identify reusable concepts and complete exercises separately. A matching exercise does not cover a reusable explanation that belongs in a note. Check likely matches for missing content and meaningful example links before deciding nothing needs saving. Add only what is missing, grouping related changes in one save. Use a suitable existing course and chapter or leave placement unset. Create directory entries when the learner requests them.",
-  "Reuse existing correct teaching material with minimal changes. Write notes as independently readable knowledge. Integrate useful general questions into the explanation, keep exercise-specific questions with the exercise and link it as a featured example, and put useful non-core discussion in optional supplementMd. Drop conversational filler and routine attribution labels. Preserve actual wording for meaningful exercise follow-ups. Leave optional material absent unless the discussion supplies it. Never expand beyond the discussion unless requested.",
-  "One distinctive search is usually enough per target. For a local follow-up edit, start with solution_index. Preserve the main derivation, local questions in their methods, complete alternatives and whole-problem insights. Report official links and gaps. Use recent_knowledge_operation for undo.",
-  "Use propose_learning_import with quick or batch for explicitly requested legacy review, and manage_learning_import_task for saved multipart tasks. QuickPath groups follow-ups, actual speakers, quotes and missing originals. Use get_import_result to check the final state of a legacy proposal.",
+  "Use direct tools for everyday saves. For new exercises search once with importLookup.question; include topic or course only for unknown placement. For a new note search topic and unknown course placement together. Reuse confirmed IDs, versions, and text from this chat. Read the selected body only to resolve ambiguity or merge text; recheck on conflict. Leave uncertain placement unset. Save once and return receipt links.",
+  "Save reusable explanations as notes and full exercises separately. Keep follow-ups and new methods with their original exercise; use solution_index only when placement is unknown. Use recent_knowledge_operation for undo.",
+  "Use propose_learning_import for requested legacy review, manage_learning_import_task for saved multipart tasks, and get_import_result for proposal status.",
 ].join(" ");
+
+const svgFilenamePattern = "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}\\.svg$";
+export const mcpSvgInput = z.object({
+  svg: z.string().min(1).max(maxSvgBytes),
+  alt: z.string().trim().min(1).max(240).regex(/^[^\r\n]+$/),
+  filename: z.string().regex(new RegExp(svgFilenamePattern)).default("illustration.svg"),
+  idempotencyKey: z.string().regex(/^[a-zA-Z0-9_-]{16,128}$/).optional(),
+}).strict();
+
+export const mcpMathModelInput = z.object({
+  model: mathModelSchema,
+  caption: z.string().trim().min(1).max(240).regex(/^[^\x00-\x1f\x7f]+$/),
+  idempotencyKey: z.string().regex(/^[a-zA-Z0-9_-]{16,128}$/).optional(),
+}).strict();
+
+const coordinate = { type: "number", minimum: -1e6, maximum: 1e6 };
+const coordinateList = (minItems: number, maxItems = minItems) => ({ ...array(coordinate), minItems, maxItems });
+const modelRange = coordinateList(2);
+const modelPoint = coordinateList(2, 3);
+const expression = boundedText(maxExpressionLength);
+const modelObject = (type: string, required: Record<string, JsonSchema>, optional: Record<string, JsonSchema> = {}) =>
+  object({
+    type: strings([type]), name: boundedText(80),
+    color: { anyOf: [strings([...modelColors]), { type: "string", pattern: "^#[0-9a-fA-F]{6}$" }] },
+    opacity: { type: "number", minimum: 0.05, maximum: 1 },
+    ...required, ...optional,
+  }, ["type", ...Object.keys(required)]);
+const surface = { expression, xRange: modelRange, yRange: modelRange };
+const endpoints = { from: modelPoint, to: modelPoint };
+const modelDescription = object({
+  version: { type: "integer", enum: [1] },
+  dimension: { type: "integer", enum: [2, 3] },
+  axes: object({ xRange: modelRange, yRange: modelRange, zRange: modelRange, showAxes: boolean, showGrid: boolean }, []),
+  view: object({
+    azimuth: { type: "number", minimum: -360, maximum: 360 },
+    elevation: { type: "number", minimum: -89, maximum: 89 },
+    distance: { type: "number", minimum: 1, maximum: 4 },
+  }, ["azimuth", "elevation"]),
+  objects: {
+    ...array({ oneOf: [
+      modelObject("function", { expression, xRange: modelRange }),
+      modelObject("surface", surface),
+      modelObject("plane", surface),
+      modelObject("parametricCurve", { x: expression, y: expression, tRange: modelRange }, { z: expression }),
+      modelObject("parametricSurface", { x: expression, y: expression, z: expression, uRange: modelRange, vRange: modelRange }),
+      modelObject("point", { at: modelPoint }),
+      modelObject("segment", endpoints),
+      modelObject("vector", endpoints),
+    ] }), minItems: 1, maxItems: 8,
+  },
+}, ["version", "dimension", "objects"]);
 
 export const knowledgeMcpTools = [
   {
     name: "search_knowledge_base",
     title: "Search Knowledge Base",
-    description: "Locate existing notes, questions or courses with distinctive wording or formulas. Each space-separated term is required. For mixed discussions, check both the reusable concept and the exercise. A match identifies a record to reuse. Read its context as needed to check missing coverage or relationships and get its current version.",
-    inputSchema: object({
-      q: { type: "string", maxLength: 120, description: "Up to eight required, space-separated keywords." },
+    description: "Locate existing notes, questions or courses with distinctive wording or formulas. Use importLookup to check an exercise statement across courses and locate a note or course in one call. Request only needed kinds. Compare conditions before reusing near matches. Candidate paths and versions can be used directly when the target is clear.",
+    inputSchema: { ...object({
+      q: lookupQuery,
       kind: strings(["course", "topic", "question"]),
       courseId: id,
       scope: strings(["primary", "related"]),
@@ -387,12 +486,14 @@ export const knowledgeMcpTools = [
       difficulty: { type: "integer", minimum: 1, maximum: 5 },
       mastery: strings(["new", "learning", "familiar", "mastered"]), isMistake: boolean,
       dueBefore: { type: "string", format: "date" },
-    }, []),
-    outputSchema: result(paged(object({
+      importLookup: lookupInput,
+    }, []), if: { required: ["importLookup"] }, then: { maxProperties: 1 } },
+    outputSchema: result({ oneOf: [paged(object({
       id, kind: strings(["course", "topic", "question"]), title: string, courseId: nullable(id), courseName: string,
       chapterId: nullable(id), chapterTitle: nullable(string), difficulty: nullable(integer), excerpt: string,
       matchSource: nullable(strings(["attempt", "solution"])), href,
-    }))),
+    })),
+    importLookupResult] }),
     annotations: readOnly,
   },
   {
@@ -440,11 +541,11 @@ export const knowledgeMcpTools = [
     title: "Submit a learning import for review",
     description: [
       "Legacy proposal for explicitly requested review: pass quick with sourceTitle, readableScope and 1–5 items for a short discussion. Use actual verbatim quotes and speakers, merge same-question follow-ups, and mark missing images in missingOriginalImage. The server supplies source and retry identifiers. Report the returned reviewUrl, counts, statuses, issues and known/unknown coverage directly. You may leave courseId unset for owner review. Use batch for legacy updates, attempts, archives or more complex evidence.",
-      "For full batches that need placement or duplicate lookup, use search_knowledge_base and get_knowledge_context. Set primary_course_ref for exercises or course_ref for notes and use topic_refs or related_topic_refs with returned IDs only for confirmed matches. When course placement is ambiguous, omit the reference and describe the plausible courses and reasons in ai_notes_md.",
+      "For placement and duplicate lookup, use search_knowledge_base with importLookup. Use returned versions and confirmed IDs for primary_course_ref, course_ref, topic_refs and related_topic_refs. When placement is ambiguous, omit the reference and explain the candidates in ai_notes_md.",
       "v1.1 accepts question-only batches; prefer v1.2 for new proposals. In v1.2 a concept or note is kind:'topic', with sections:[{id,kind,content:{origin,markdown,...}}]; a question is an exercise with no kind field. Real learner work can be an evidenced attempt nested in a new question, never a standalone item or assistant answer. To supplement a note use propose_update, target_id and expected_version, the existing title or no title, and only new material. For a new note use create and a confirmed course_ref and chapter_path if known. On Topic validation failure, report the returned code and field paths; fix and retry as Topic or report it unsubmitted. Do not convert to Question without explicit user agreement.",
       "For a full batch of visible discussion, set batch.schema_version to '1.2' and batch.namespace to 'chatgpt-context'. Use only excerpts you can actually read in this turn. Report when the full reading scope is unknown. Use kind 'chat' in sources, acquisition_status 'partial' for excerpts, and occurred_on null for an unknown source date. Include verbatim quotes with the actual speaker (learner, assistant or source_author), a declared source_key, and a locator starting with 'context:' followed by a findable description. List every evidence.source_key in that item's source_keys and declare each key in batch.sources. Each item needs a usable quote to pass review. Use quoted only when the full field markdown appears verbatim in one of that field's evidence quotes. Use source_summary with evidence for faithful paraphrases and ai_generated without evidence for new content where allowed. Keep the original assistant's words, the learner's words and new AI explanations distinguishable.",
       "Omit unknown source IDs and URLs. Never invent chat IDs, message IDs, or images, or present memories, guesses, or summaries as original evidence. Do not use evidence.history, archive locators, or history_images in chatgpt-context. In original_asset_ids, use only confirmed, already registered originals.",
-      "Use $…$ for inline math and $$ fences on their own lines for display math. The site does not render backslash-parenthesis or backslash-bracket delimiters. Preserve evidence.quote verbatim even if the original uses different delimiters. For a faithful reformatted statement use transcribed with its evidence. If a required original image cannot be read or registered, leave /original_asset_ids as a gap. An image placeholder or a recollection is not a complete image or statement.",
+      "Use $…$ for inline math and $$ fences on their own lines for display math. Preserve evidence.quote verbatim even if the original uses different delimiters. For a faithful reformatted statement use transcribed with its evidence. If a required original image cannot be read or registered, leave /original_asset_ids as a gap. An image placeholder or a recollection is not a complete image or statement.",
       "Merge follow-ups by original problem. Check the math; put the correct continuous solution in solution_document.body and keep error analysis separate. Include the method, required conditions where used, essential derivation and conclusion with every note closed. Put overall strategy, complete alternative solutions, reusable methods and whole-problem clarifications in key_techniques; retain global questions in learner_questions without annotation_id. Keep provenance, editorial notes and unverified hypotheses separate from teaching content.",
       solutionCandidateShape,
       "For each local follow-up, attach a unique [^hkb-ID] immediately after the relevant prose or inline formula, or in its own paragraph directly after the display formula. Use solution_document.annotations[].id and a short label naming the step. Group closely related questions at that step; different steps need different anchors. Put the learner's question in learner_questions with annotation_id and verbatim learner evidence. Use explanation with source-backed assistant evidence for original explanations, ai_explanation_md for new AI additions, and ai_generated for new solution text. Add a reason or intuition; do not hide necessary steps in a note. If placement is uncertain, omit annotation_id, keep the evidenced question and add a needs_verification gap at /learner_questions/<id>/annotation_id. Do not guess a location or leave a meaningful follow-up only in ai_notes_md. A learner's original_work.markdown requires a verbatim learner quote in chatgpt-context.",
@@ -498,4 +599,36 @@ export const knowledgeMcpTools = [
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
   ...mcpContentTools.map(({ output, ...tool }) => ({ ...tool, outputSchema: result(output) })),
+  {
+    name: "upload_knowledge_svg",
+    title: "Upload an explicitly requested inline SVG illustration",
+    description: [
+      "Use only when the user asks for an illustration in the text. Submit UTF-8 SVG source with xmlns='http://www.w3.org/2000/svg', a viewBox, intrinsic width and height, and meaningful alt text.",
+      "Keep the background transparent unless the user requests a particular background. Use presentation attributes for light mode. In the same SVG you may add one root child style block, e.g. <style>@media (prefers-color-scheme: dark) { #axis { stroke: #e7e9e2; } }</style>. Each rule targets one simple ID and sets only fill, stroke, color or stop-color to a six-digit hex value followed by a semicolon. No other CSS, scripts, animation, or external resources.",
+      "After upload, insert the returned markdown on its own line between blank lines at the requested location. Use save_knowledge_content with edit_topic_text.replacement or edit_solution.edits (part:'text', field:'main') and the current version. Preserve the surrounding original text. For replacement, swap only the old image reference. For removal, edit out only the reference and skip upload. The content save is what recent_knowledge_operation can undo.",
+    ].join(" "),
+    inputSchema: object({
+      svg: boundedText(maxSvgBytes),
+      alt: { ...boundedText(240), pattern: "^[^\\r\\n]+$" },
+      filename: { type: "string", pattern: svgFilenamePattern },
+      idempotencyKey: { type: "string", pattern: "^[a-zA-Z0-9_-]{16,128}$" },
+    }, ["svg", "alt"]),
+    outputSchema: result(object({ assetId: id, markdown: string, href: string }, ["assetId", "markdown", "href"])),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  {
+    name: "upload_knowledge_math_model",
+    title: "Upload an explicitly requested interactive math illustration",
+    description: [
+      "Use when the user explicitly requests an interactive math model in a note or solution. Submit a version:1 model and a short Chinese caption (or the reader's language). Example model: {version:1,dimension:3,objects:[{type:'surface',expression:'x^2+y^2',xRange:[-2,2],yRange:[-2,2]}]}.",
+      `Use ascending ranges and coordinates matching dimension. A function uses x in 2D, a surface or plane defines z from x,y in 3D, a parametricCurve uses t (include z in 3D), and a parametricSurface uses u,v in 3D. Vectors use start and end points. Expressions support real numbers, pi, e, + - * / ^, parentheses and ${Object.keys(mathFunctions).join(", ")}. Use radians and explicit multiplication. No code or coordinate sampling is needed. Named colors adapt to theme; a six-digit hex color retains the chosen color. 3D azimuth and elevation are degrees, distance controls the initial zoom.`,
+      "Insert the returned markdown by itself between blank lines at the requested location. Use save_knowledge_content with edit_topic_text.replacement or edit_solution.edits (part:'text', field:'main') and the current version. Replace only the old reference or remove it to delete the illustration. The usual recent_knowledge_operation can undo the content edit.",
+    ].join(" "),
+    inputSchema: object({
+      model: modelDescription, caption: boundedText(240),
+      idempotencyKey: { type: "string", pattern: "^[a-zA-Z0-9_-]{16,128}$" },
+    }, ["model", "caption"]),
+    outputSchema: result(object({ assetId: id, markdown: string, href: string })),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
 ];

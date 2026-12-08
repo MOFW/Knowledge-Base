@@ -2,6 +2,21 @@
 
 :root {
   color-scheme: light;
+  --reading-title-size: clamp(1.85rem, 3vw, 2.0625rem);
+  --reading-heading-1: 1.5625rem;
+  --reading-heading-2: 1.3125rem;
+  --reading-heading-3: 1.15625rem;
+  --reading-body-size: 1.03rem;
+  --reading-fold-size: 1rem;
+  --reading-meta-size: .8rem;
+  --reading-code-size: .9rem;
+  --reading-title-weight: 660;
+  --reading-heading-weight: 670;
+  --reading-fold-weight: 600;
+  --reading-body-leading: 1.85;
+  --reading-heading-leading: 1.4;
+  --reading-heading-before: 1.65em;
+  --reading-heading-after: .5em;
   --canvas: #f7f6f1;
   --paper: #fffefa;
   --ink: #242622;
@@ -189,13 +204,41 @@ summary > svg { flex: none; color: var(--primary); }
 .reading-head h1 { font-size: clamp(1.85rem, 5vw, 2.9rem); }
 .reading-summary { color: var(--muted); font-size: 1.04rem; }
 .version { font-size: .83rem; margin-top: 12px; }
-.reading > .markdown, .question-statement > .markdown, .editor-preview .markdown { font-size: 1.05rem; line-height: 1.95; }
+.reading > .markdown { font-size: 1.05rem; line-height: 1.95; }
 .markdown [id], .panel-content[id], .question-statement[id] { scroll-margin-block-start: 1rem; }
 .markdown { min-width: 0; overflow-wrap: anywhere; }
 .markdown > * + * { margin-top: .85em; }
 .markdown :is(h1, h2, h3, h4, h5, h6) { margin-block: 1.25em .55em; font-weight: 700; }
 .markdown :is(h2, h3) { margin-block-start: 2em; }
 .markdown img { max-inline-size: 100%; height: auto; }
+.markdown img[src$="?inline=svg"] { background: transparent; }
+.math-model { container-type: inline-size; min-width: 0; }
+.math-model-stage { position: relative; height: clamp(17.5rem, 85cqi, 25rem); }
+.math-model[data-dimension="2"] .math-model-stage { height: clamp(12.5rem, 46cqi, 19rem); }
+.math-model-plot { width: 100%; height: 100%; }
+.math-model-status { position: absolute; inset: 0; display: grid; place-items: center; font-size: .9rem; color: var(--muted); }
+.math-model-tools { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .75rem; min-height: 2.125rem; }
+.math-model figcaption { margin-block-start: .35rem; color: var(--muted); font-size: .88rem; line-height: 1.55; }
+.math-model-scale { display: block; margin-top: .15rem; font-size: .81rem; }
+.markdown .math-model-legend { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .9rem; padding: 0; list-style: none; }
+.math-model-legend li { display: inline-flex; align-items: center; gap: .35rem; line-height: 1.4; font-size: .82rem; color: var(--ink); }
+.math-model-swatch { flex: none; width: .9rem; height: 2px; border-radius: 2px; background: currentColor; }
+.math-model-swatch:is([data-object="surface"], [data-object="parametricSurface"], [data-object="plane"]) { height: .48rem; opacity: .82; }
+.math-model-swatch[data-object="point"] { width: .42rem; height: .42rem; border-radius: 50%; }
+.math-model-actions { display: inline-flex; align-items: center; margin-inline-start: auto; color: var(--muted); border-radius: .55rem; }
+.math-model-actions:is(:hover, :focus-within, :has([aria-pressed="true"])) { background: var(--soft); }
+.math-model-actions button { display: grid; place-items: center; width: 2.125rem; height: 2.125rem; border-radius: .4rem; }
+.math-model-actions button:is(:hover, :focus-visible) { color: var(--ink); background: var(--paper); }
+.math-model-actions button[aria-pressed="true"] { color: var(--primary); background: var(--paper); outline: 1px solid currentColor; outline-offset: -2px; }
+.math-model-actions .math-model-touch-toggle { display: none; }
+@media (any-pointer: coarse) {
+  .math-model-actions { background: var(--soft); }
+  .math-model-tools { min-height: 2.75rem; }
+  .math-model-actions button { width: 2.75rem; height: 2.75rem; }
+  .math-model-actions .math-model-touch-toggle { display: grid; }
+  .math-model-stage:not([data-interactive]) :is(canvas, svg, .draglayer *) { touch-action: pan-y pinch-zoom !important; }
+  .math-model-stage[data-interactive] { touch-action: none; }
+}
 .markdown h1 { font-size: 1.65em; }
 .markdown h2 { font-size: 1.38em; }
 .markdown h3, .markdown h4 { font-size: 1.15em; }

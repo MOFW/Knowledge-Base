@@ -100,7 +100,27 @@ export function HomeReading({ ownerId, topics, courses }: {
   </>;
 }
 
-export function ReadingPosition({ ownerId, topicId, headingIds }: { ownerId: string; topicId: string; headingIds: string[] }) {
+function findSearchHit(article: HTMLElement, query: string) {
+  const terms = [...new Set(query.toLowerCase().split(/\s+/u))];
+  let best: HTMLElement | undefined;
+  let score = 0;
+  const blocks = article.querySelectorAll<HTMLElement>(
+    ".textbook-prose :is(h1,h2,h3,h4,h5,h6,p,li,td,th,pre,.katex-display)",
+  );
+  for (const block of blocks) {
+    const value = block.textContent.toLowerCase().replace(/\s+/gu, " ");
+    const count = terms.filter((term) => value.includes(term)).length;
+    if (count > score || (count > 0 && count === score && best?.contains(block))) {
+      best = block;
+      score = count;
+    }
+  }
+  return best;
+}
+
+export function ReadingPosition({ ownerId, topicId, headingIds, searchMatch }: {
+  ownerId: string; topicId: string; headingIds: string[]; searchMatch?: string;
+}) {
   const router = useRouter();
   const position = usePosition(ownerId);
   useEffect(() => {
@@ -109,14 +129,7 @@ export function ReadingPosition({ ownerId, topicId, headingIds }: { ownerId: str
     if (previous?.topicId !== topicId) write(ownerId, { topicId, anchor: "topic-start" });
     let timer: ReturnType<typeof setTimeout> | undefined;
     let moved = false;
-    function reveal(hash: string) {
-      let id: string;
-      try { id = decodeURIComponent(hash.replace(/^#/, "")); } catch { return; }
-      if (!isReadingAnchor(id) || id === "topic-start") return;
-      const [section, paragraph] = id.split("~");
-      const target = (paragraph ? document.getElementById(paragraph) : null) ??
-        document.getElementById(section) ?? document.getElementById("topic-start");
-      if (!target || (target.id !== "topic-start" && !target.closest(".textbook-prose"))) return;
+    function revealTarget(target: HTMLElement, nearReadingLine: boolean) {
       const opened: HTMLDetailsElement[] = [];
       for (let parent = target.parentElement; parent; parent = parent.parentElement) {
         if (parent instanceof HTMLDetailsElement && !parent.open) {
@@ -125,16 +138,27 @@ export function ReadingPosition({ ownerId, topicId, headingIds }: { ownerId: str
           opened.push(parent);
         }
       }
-      write(ownerId, { topicId, anchor: target.id === paragraph ? id : target.id });
       requestAnimationFrame(() => {
-        if (target.id === paragraph) {
+        if (nearReadingLine) {
           window.scrollBy({ top: target.getBoundingClientRect().top - readingLine() + 2, behavior: "instant" });
         } else {
           target.scrollIntoView();
         }
+        if (!target.hasAttribute("tabindex")) target.tabIndex = -1;
         target.focus({ preventScroll: true });
         opened.forEach((details) => details.removeAttribute("data-instant-disclosure"));
       });
+    }
+    function reveal(hash: string) {
+      let id: string;
+      try { id = decodeURIComponent(hash.replace(/^#/, "")); } catch { return; }
+      if (!isReadingAnchor(id) || id === "topic-start") return;
+      const [section, paragraph] = id.split("~");
+      const target = (paragraph ? document.getElementById(paragraph) : null) ??
+        document.getElementById(section) ?? article;
+      if (!target || (target !== article && !target.closest(".textbook-prose"))) return;
+      write(ownerId, { topicId, anchor: target.id === paragraph ? id : target.id });
+      revealTarget(target, target.id === paragraph);
     }
     function onHashChange() { reveal(location.hash); }
     function onAnchorClick(event: MouseEvent) {
@@ -203,18 +227,22 @@ export function ReadingPosition({ ownerId, topicId, headingIds }: { ownerId: str
           details.open = visit.opened.includes(details.id);
         }
         if (target?.hasAttribute("data-featured-example")) {
+          target.setAttribute("data-returned-example", "");
           window.scrollBy({ top: target.getBoundingClientRect().top - visit.top, behavior: "instant" });
           target.focus({ preventScroll: true });
         } else target?.scrollIntoView();
         consumeExampleVisit();
       });
+    } else if (searchMatch && !location.hash && article) {
+      const target = findSearchHit(article, searchMatch);
+      if (target) revealTarget(target, true);
     } else onHashChange();
     return () => {
       clearTimeout(timer); save(); window.removeEventListener("scroll", onScroll); window.removeEventListener("pagehide", savePosition);
       window.removeEventListener("pageshow", onPageShow);
       window.removeEventListener("hashchange", onHashChange); document.removeEventListener("click", onAnchorClick, true);
     };
-  }, [ownerId, router, topicId]);
+  }, [ownerId, router, searchMatch, topicId]);
   if (position?.topicId !== topicId || (position.anchor === "topic-start") ||
       (!position.anchor.startsWith("topic-start~") && !position.anchor.startsWith("example-") &&
         !headingIds.includes(position.anchor.split("~")[0]))) return null;

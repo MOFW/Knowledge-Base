@@ -23,15 +23,20 @@ const int = { type: "integer", minimum: 0 };
 const version = { type: "integer", minimum: 1, description: "Use the rowVersion from the current record." };
 const flag = { type: "boolean" };
 const selection = array(id, 100);
-const mathMarkdown = { ...str, description: "Markdown with inline math in $…$. For a display formula, put opening and closing $$ each on its own line, with a blank line before the opening delimiter." };
+const mathMarkdown = { ...str, description: "Markdown math: inline $x^2$; display $$ on separate lines, e.g. a blank line, then $$, x^2, $$ on three lines." };
 const local = { type: "string", pattern: "^[a-zA-Z0-9_-]{1,40}$" };
 const target = { id, version };
-const ordered = { slug: str, sortOrder: int };
+const ordered = {
+  slug: { ...str, description: "Omit on creation. If supplied, use lowercase ASCII letters, digits and hyphens." },
+  sortOrder: { ...int, maximum: 1_000_000 },
+};
 const course = { ...ordered, name: str, descriptionMd: str };
 const chapter = { ...ordered, courseId: id, parentId: maybe(id), title: str, descriptionMd: str };
+const noteFolds = "Optional local detail: start with '> [!定理证明]', '> [!公式推导]', '> [!原理解释]', '> [!方法与技巧]' or '> [!补充说明]'; prefix every content line with >. Example:\n> [!原理解释]\n> 这里解释原因。";
 const topic = {
-  ...ordered, courseId: maybe(id), chapterId: maybe(id), title: str, summaryMd: str, bodyMd: mathMarkdown,
-  supplementMd: { ...maybe(mathMarkdown), description: "Optional existing, useful personal questions, context or extra explanations. Readers can expand this Markdown at the end of the note. Omit to preserve it on edit. Use null to clear it explicitly." },
+  ...ordered, courseId: maybe(id), chapterId: maybe(id), title: str,
+  summaryMd: str, bodyMd: mathMarkdown,
+  supplementMd: { ...maybe(mathMarkdown), description: "Optional note-wide supplement. Omit to preserve it on edit; use null to clear." },
 };
 const textEdit = { find: { ...str, description: "Exact literal text. Must appear once in the selected body." }, replace: str };
 const basicSolution = { type: "object", description: "Existing HKB solution document or layer object as returned by edit context." };
@@ -153,15 +158,15 @@ export const mcpContentTools = [
   {
     name: "save_knowledge_content", title: "Save or edit knowledge content",
     description: [
-      "Organize the learning conversation by intent. Save a reusable concept, conditions, or general method as a coherent note, even when an exercise prompted it. Save a complete exercise when useful on its own or as an example in the note. A conversation may need only a note or only an exercise.",
-      "Write bodyMd as standalone textbook prose. Integrate useful general questions as explanations in the relevant section. Use the existing featured relation for an exercise and keep its complete solution and problem-specific follow-ups in the question reader. Use optional supplementMd for useful personal questions, extra explanations or context already discussed. Drop contextless remarks and routine labels for raw questions, learner or assistant quotes, learner notes, chat steps and source locators.",
-      "Reuse correct wording, formulas, code, images, complete solutions and actual follow-up questions and answers as far as they fit. Apply only the needed deduplication, formatting and structure. Do not generate optional summaries, analyses, proofs, background or supplements to fill fields. Leave numbering, defaults and rendering to the app. For a local edit change only the requested material. When reorganizing a note, preserve images, example links and reading order. Keep existing example anchors when possible, or update affected placements in the same save using the revised text.",
-      "Search for matching notes and exercises before writing. Supplement missing coverage or useful example links in existing records. Use a suitable existing course and chapter or leave placement unset. Clarify only when the intended target or scope remains materially ambiguous.",
-      "Make one save per user request when possible so the changes can be undone together. Include a new note and its example in the same batch using create_topic.key and examples.topicKey. If essential question material is missing, mention the gap and save the verified knowledge in the same batch.",
-      "For each exercise preserve the continuous main solution, complete alternative methods and each method’s own follow-ups. Use edit_solution.organize to add or correct locally. Choose the relevant method and a unique formula or passage for each follow-up. Quote evidence is optional.",
+      "For a simple note use action:create_topic with input:{title,bodyMd}. Use courseId and chapterId only when known. Omit unused optional keys, including slug, sortOrder and idempotencyKey. Write the core teaching as plain Markdown.",
+      "For a local edit, reuse current text and version from this chat, including rowVersion from the last receipt. Read get_knowledge_context with topicId (omit view) only for missing context. Use edit_topic_text.replacement with unique exact text. Remove a fold by replacing its full block, including the marker, with an empty string.",
+      "Reuse existing evidence, formulas, code and useful explanations. Save exercises with their own methods and actual follow-ups. Link a new featured exercise to a new note in the same batch via create_topic.key and examples.topicKey. For an exercise edit use edit_solution.organize with the relevant method and a unique passage or formula.",
+      "Group changes in one save for undo. An apply receipt with links is final; read again only if the task requires verification.",
+      noteFolds,
     ].join(" "),
     inputSchema: { ...obj({ operations: { ...array({ oneOf: save }, 20), minItems: 1 }, idempotencyKey: key, preview: flag, skipInvalid: flag }, ["operations"]),
       examples: [
+        { operations: [{ action: "create_topic", input: { title: "常量引用", bodyMd: "常量引用可读取对象。通过它不能修改对象。" } }] },
         { operations: [{ action: "create_question", input: { title: "平方函数求导", statementMd: "求 $x^2$ 的导数。" },
           solution: { main: "由幂函数求导法则，$f'(x)=2x$。" } }] },
         { operations: [
@@ -177,13 +182,13 @@ export const mcpContentTools = [
   },
   {
     name: "delete_knowledge_content", title: "Delete specified knowledge content",
-    description: "Execute an explicitly requested deletion of identified records. Group related deletions into one operation. Course and chapter deletion retain learning material by default. To delete exclusive material, supply exact IDs after checking the scope in directory context; shared material is protected. Clear only the requested learning records. Detach referenced originals in a question edit before removing unused attachments.",
+    description: "Delete explicitly requested records using known IDs and current rowVersion (including from a write receipt). Use search to locate unknown targets and summary context if the version is missing. Whole-note deletion needs no body. Group related deletions in one call. Course and chapter deletion retain material by default. For exclusive material, check delete_scope and supply exact IDs. Detach referenced originals before deleting unused assets. Report the receipt.",
     inputSchema: obj({ operations: { ...array({ oneOf: remove }, 20), minItems: 1 }, idempotencyKey: key, preview: flag }, ["operations"]),
     output: directResultSchema, annotations,
   },
   {
     name: "recent_knowledge_operation", title: "Check or undo the latest content operation",
-    description: "Call with {} to see the latest operation and whether it can be undone. To undo a clear user request, pass the operationId from that lookup or the latest write receipt. Undo restores the entire batch, subject to later changes.",
+    description: "For requested undo, pass operationId from the latest write receipt. Use {} only to inspect the latest operation or locate an unknown ID. Undo restores the entire batch subject to later changes. A successful undo receipt completes the request.",
     inputSchema: obj({ operationId: id, idempotencyKey: key }),
     output: { oneOf: [directResultSchema, obj({ latest: maybe(obj({
       operationId: id, createdAt: str, changes, canUndo: flag,

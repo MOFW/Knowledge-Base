@@ -13,6 +13,7 @@ import { topicPatch } from "@/domain/catalog";
 import { contentOperation, type ContentFailure, type ContentOperation, type ContentOperations } from "@/domain/content-operations";
 import { Problem } from "@/domain/problem";
 import { newQuestion } from "@/domain/questions";
+import { mathModelMime } from "@/lib/math-model-reference";
 import { cleanReleasedUndoAssets, prepareAssetRemoval, releaseUndoAssets } from "@/services/asset-cleanup";
 import { getTopic, prepareChapterCreate, prepareCourseCreate, prepareTopicCreate, prepareTopicUpdate } from "@/services/catalog";
 import { prepareCatalogOperation, readChapter } from "@/services/content-catalog";
@@ -27,14 +28,15 @@ async function currentEpoch() {
   return (await getDb().get<{ epoch: number }>(sql`SELECT data_epoch AS epoch FROM system_state WHERE id = 1`))?.epoch ?? -1;
 }
 
-async function requireImages(assetIds: string[], ownerId: string, allowHeld = false) {
+async function requireAssets(assetIds: string[], ownerId: string, scope: "images" | "ready" | "undo" = "images") {
   const unique = [...new Set(assetIds)];
   const available = new Map<string, string>();
   if (!unique.length) return available;
   const rows = await getDb().all<{ id: string; storageKey: string; digest: string }>(sql`
     SELECT id, storage_key AS storageKey, sha256 AS digest FROM assets
     WHERE id IN ${ids(unique)} AND created_by = ${ownerId} AND deleted_at IS NULL
-    AND (status = 'ready' OR (${allowHeld} AND status = 'quarantined' AND json_extract(extra_json, '$.undoHeld') = 1))`);
+    ${scope === "images" ? sql`AND mime_type <> ${mathModelMime}` : sql.empty()}
+    AND (status = 'ready' OR (${scope === "undo"} AND status = 'quarantined' AND json_extract(extra_json, '$.undoHeld') = 1))`);
   const found = new Set(rows.map(({ id }) => id));
   const missing = unique.filter((id) => !found.has(id));
   try {
@@ -176,7 +178,7 @@ async function planBatch({ operations }: ContentOperations, ctx: WriteContext) {
     } else if (op.action === "merge_topics" || op.action === "merge_questions") {
       plans.set(index, await prepareMerge(op, ctx));
     } else if (op.action === "delete_asset") {
-      await requireImages([op.id], ctx.actorId);
+      await requireAssets([op.id], ctx.actorId, "ready");
       plans.set(index, { change: change("asset", "delete", op.id, 1), ...prepareAssetRemoval(op.id, ctx) });
     } else if (op.action === "update_topic" || op.action === "edit_topic_text") {
       const { write } = topicEdits.get(op.id)!;
@@ -270,7 +272,7 @@ async function planBatch({ operations }: ContentOperations, ctx: WriteContext) {
       });
     }
   }
-  await rejectDuplicateQuestions(pendingQuestions, await requireImages(assetIds, ctx.actorId));
+  await rejectDuplicateQuestions(pendingQuestions, await requireAssets(assetIds, ctx.actorId));
   const ordered = [...plans.values()];
   const creates = [...created.keys()].map((index) => plans.get(index)!);
   const later = ordered.filter((plan) => !creates.includes(plan));
@@ -432,7 +434,7 @@ export async function undoLatestContentOperation(operationId: string, ctx: Write
     const slot = await currentUndoSlot(ctx.actorId);
     if (!slot || slot.operationId !== operationId) throw new Problem(409, "UNDO_REPLACED", "这轮操作已撤销或已被下一轮替换。");
     if (slot.conflicted) throw changed;
-    await requireImages((await undoAssetIds(ctx.actorId)).map(({ id }) => id), ctx.actorId, true);
+    await requireAssets((await undoAssetIds(ctx.actorId)).map(({ id }) => id), ctx.actorId, "undo");
     const changes = slot.changes.map((prior) => change(prior.kind,
       prior.action === "create" ? "delete" : prior.action === "delete" ? "create" : "update",
       prior.id, prior.rowVersion + (prior.action === "create" || prior.kind === "asset" ? 0 : 1),

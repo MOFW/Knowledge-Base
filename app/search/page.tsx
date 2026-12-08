@@ -26,8 +26,8 @@ async function pageResults(ownerId: string, filters: SearchInput) {
   }
 }
 
-async function SearchResults({ request, cursor, first, firstPage }: {
-  request: ReturnType<typeof pageResults>; cursor: string | undefined; first: URLSearchParams; firstPage: string;
+async function SearchResults({ request, cursor, first, firstPage, query }: {
+  request: ReturnType<typeof pageResults>; cursor: string | undefined; first: URLSearchParams; firstPage: string; query?: string;
 }) {
   const results = await request;
   const next = new URLSearchParams(first);
@@ -37,7 +37,7 @@ async function SearchResults({ request, cursor, first, firstPage }: {
     {!results.cursorValid && <p className="field-hint">分页标记已失效，现显示第一页。</p>}
     {results.items.length ? <ul className="question-list">
       {results.items.map((item) => <li className="question-list-item" key={`${item.kind}:${item.id}`}>
-        <AppLink href={item.href}>
+        <AppLink href={item.kind === "topic" && query ? `${item.href}?${new URLSearchParams({ match: query })}` : item.href}>
           <div>
             <strong>{item.kind === "question" ? <QuestionTitle text={item.title} /> : item.title}</strong>
             <p>{kindLabels[item.kind]}{item.kind !== "course" && ` · ${item.courseName}`}
@@ -169,7 +169,7 @@ export default async function SearchPage({ searchParams }: {
         {!input.success && <p className="error" role="alert">请检查关键词、筛选值和知识点选择数量。</p>}
       </SearchForm>
       {results && <Suspense fallback={<section className="section search-results"><h2>搜索结果</h2><LoadingRows /></section>}>
-        <SearchResults request={results} cursor={filters.cursor} first={first} firstPage={firstPage} />
+        <SearchResults request={results} cursor={filters.cursor} first={first} firstPage={firstPage} query={filters.q} />
       </Suspense>}
     </div>;
   }}</OwnerPage>;

@@ -185,6 +185,9 @@ export const questions = sqliteTable("questions", {
   index("questions_course_updated").on(t.primaryCourseId, t.updatedAt, t.id),
   index("questions_updated").on(t.updatedAt, t.id),
   index("questions_statement_hash").on(t.fingerprintVersion, t.statementHash),
+  index("questions_legacy_statement").on(sql`trim(replace(replace(${t.statementMd}, char(13)||char(10), char(10)), char(13), char(10)), char(9)||char(10)||char(32))`)
+    .where(sql`${t.statementHash} IS NULL AND ${t.deletedAt} IS NULL`),
+  index("questions_search_title").on(sql`lower(trim(${t.title}))`, t.primaryCourseId).where(sql`${t.deletedAt} IS NULL`),
 ]);
 
 export const questionTopics = sqliteTable("question_topics", {

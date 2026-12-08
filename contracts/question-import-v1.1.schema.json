@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:hkb:question-import:1.1",
-  "title": "Hank’s Knowledge Base question import v1.1",
+  "title": "Knowledge Base question import v1.1",
   "description": "Candidate data for owner review. Load question-import-v1.schema.json to resolve the shared v1.0 definitions.",
   "type": "object",
   "additionalProperties": false,

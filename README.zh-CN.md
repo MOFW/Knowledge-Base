@@ -1,8 +1,8 @@
-# Hank’s Knowledge Base
+# Knowledge Base
 
-[English](README.md)
+[English](README.md) · [Français](README.fr.md) · [Español](README.es.md)
 
-HKB 是面向 ChatGPT 学习场景的个人知识库，把学习对话整理成可连续阅读的教材式笔记、例题和交互式解答。像教材一样连续阅读，像老师一样分层解释，像笔记本一样自由积累。
+Knowledge Base 是面向 ChatGPT 学习场景的个人知识库，把学习对话整理成可连续阅读的教材式笔记、例题和交互式解答。像教材一样连续阅读，像老师一样分层解释，像笔记本一样自由积累。
 
 课程支持连续阅读和完整目录；知识点可融入精选例题，解答支持数学推导、独立的其他解法和原地展开的追问。ChatGPT 通过 MCP 整理、编辑和删除资料，并可撤销最近一轮。支持 Markdown、LaTeX、代码、附件和私人学习记录。
 
@@ -19,3 +19,5 @@ HKB 是面向 ChatGPT 学习场景的个人知识库，把学习对话整理成�
 项目采用 [MIT 许可证](LICENSE)。第三方组件仍适用各自许可证，见[第三方声明](THIRD_PARTY_NOTICES.md)。
 
 独立源码快照已在本地验证安装、构建、空 D1 迁移、启动和 MCP 基本操作。独立私有 Site 已部署且所有者登录成功；托管 MCP 读写与其他用户访问拒绝尚未验证。详见[部署说明](docs/deployment.md)。
+
+[Project progress](PROGRESS.md)

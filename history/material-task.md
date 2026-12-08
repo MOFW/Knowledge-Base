@@ -1,4 +1,4 @@
-# 整理 Hank’s Knowledge Base 历史学习材料
+# 整理 Knowledge Base 历史学习材料
 
 读取已附的 `history-material-package/v1` JSON，按 `batchId` 和 `part` 确认所读范围。`manifest.json` 给出整个批次的分包数。按分包号和记录顺序读取，每次处理同一会话的一段讨论。若前因后果所在的包还未提供，请列出缺失的包号或会话 ID 和节点 ID。
 

@@ -8,7 +8,7 @@ import { callKnowledgeMcpTool, knowledgeMcpTools } from "@/services/knowledge-mc
 
 const protocolVersions = ["2025-11-25", "2025-06-18"];
 const sitesProtocolVersion = "2026-07-28";
-const serverInfo = { name: "hanks-knowledge-base", title: "Hank’s Knowledge Base", version: "0.3.6" };
+const serverInfo = { name: "knowledge-base", title: "Knowledge Base", version: "0.3.6" };
 const rpcBodyLimit = 904_096; // 900,000-byte import plus the JSON-RPC envelope.
 const object = z.custom<Record<string, unknown>>((value) => value !== null && typeof value === "object" && !Array.isArray(value));
 const messageSchema = z.object({

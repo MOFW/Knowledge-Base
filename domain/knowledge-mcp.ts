@@ -372,7 +372,7 @@ export const knowledgeMcpInstructions = [
 export const knowledgeMcpTools = [
   {
     name: "search_knowledge_base",
-    title: "Search Hank’s Knowledge Base",
+    title: "Search Knowledge Base",
     description: "Locate existing notes, questions or courses with distinctive wording or formulas. Each space-separated term is required. For mixed discussions, check both the reusable concept and the exercise. A match identifies a record to reuse. Read its context as needed to check missing coverage or relationships and get its current version.",
     inputSchema: object({
       q: { type: "string", maxLength: 120, description: "Up to eight required, space-separated keywords." },

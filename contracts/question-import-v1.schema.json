@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:hkb:question-import:1.0",
-  "title": "Hank’s Knowledge Base question import v1.0",
+  "title": "Knowledge Base question import v1.0",
   "description": "Candidate data for owner review. No database write or verification is implied by passing this schema.",
   "type": "object",
   "additionalProperties": false,

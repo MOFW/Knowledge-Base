@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:hkb:learning-import:1.2",
-  "title": "Hank’s Knowledge Base learning import v1.2",
+  "title": "Knowledge Base learning import v1.2",
   "description": "Question and topic candidates for owner review. Load both question-import-v1.schema.json and question-import-v1.1.schema.json to resolve shared definitions.",
   "type": "object",
   "additionalProperties": false,

@@ -15,4 +15,4 @@ The repository was renamed to Knowledge Base. The public snapshot is older than 
 - On-demand SVG illustrations and interactive mathematical models. These have been tested in a separate test environment and have not yet been released to the production environment.
 - Review the current changes for public distribution, then verify installation, upgrades, build, and affected workflows before updating the public source.
 
-Track this work in [issue #1](../../issues/1). This is a progress record, not a release schedule or a guarantee that every item will ship unchanged.
+Track this work in [issue #1](https://github.com/MOFW/Knowledge-Base/issues/1). This is a progress record, not a release schedule or a guarantee that every item will ship unchanged.

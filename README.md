@@ -12,6 +12,8 @@ Knowledge Base targets ChatGPT, Codex and ChatGPT Sites, for personal use. Avail
 
 ## Recent additions
 
+SVG figures now adapt to the reading width: suitable illustrations align with nearby prose, while narrow screens keep a stacked layout. A viewport fix also prevents mathematical models from disappearing when they re-enter view.
+
 Search supports indexed discovery and duplicate checks. Notes and solutions can include validated SVG illustrations and interactive mathematical models that load on demand. The visualization features have been tested in a separate development environment; hosted MCP read/write and multi-user access rejection still require independent verification for each deployment.
 
 Before upgrading an existing database, back up its data and verify migrations 0018–0019 on a copy. See [deployment and upgrade notes](docs/deployment.md).

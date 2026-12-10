@@ -7,6 +7,7 @@ import { ChevronDown, CircleHelp } from "lucide-react";
 import { createContext, useContext, useRef, useState, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import { Markdown, markdownOptions } from "@/components/markdown";
+import { pairSvgProse } from "@/components/svg-prose-markdown";
 import { importTextLabels } from "@/domain/import-solution";
 import type { SolutionAnnotation, SolutionDocument, SolutionStep } from "@/domain/solution";
 import type { SolutionLayers, SolutionThread } from "@/domain/solution-layers";
@@ -233,7 +234,8 @@ const anchoredComponents: Components = {
   span: ({ node, ...props }) => typeof node?.properties.dataSolutionMarker === "string"
     ? <ExplanationMarker anchor={node.properties.dataSolutionMarker} /> : <span {...props} />,
   div: ({ node, ...props }) => typeof node?.properties.dataSolutionPanel === "string"
-    ? <ExplanationPanel anchors={node.properties.dataSolutionPanel.split(" ")} /> : <div {...props} />,
+    ? <ExplanationPanel anchors={node.properties.dataSolutionPanel.split(" ")} />
+    : markdownOptions.components.div({ node, ...props }),
 };
 
 function AnchoredMarkdown({ source, annotationIds, stepIds, visible, legacyAnchor }: {
@@ -245,7 +247,8 @@ function AnchoredMarkdown({ source, annotationIds, stepIds, visible, legacyAncho
 }) {
   return <div className="markdown solution-prose"><ReactMarkdown {...markdownOptions}
     remarkPlugins={[...markdownOptions.remarkPlugins, remarkSolutionAnchors, [annotateSolution, { annotationIds, stepIds, visible }]]}
-    rehypePlugins={[[insertExplanationPanels, legacyAnchor], ...markdownOptions.rehypePlugins]}
+    rehypePlugins={[[insertExplanationPanels, legacyAnchor], ...markdownOptions.rehypePlugins,
+      ...(source.includes("?inline=svg") ? [pairSvgProse] : [])]}
     components={anchoredComponents}>{source}</ReactMarkdown></div>;
 }
 
@@ -259,7 +262,7 @@ function StepPassages({ steps, stepwise, visible, notes }: {
     {steps.slice(0, stepwise ? visible : steps.length).map((step, index) => <div className="solution-passage" key={step.id} data-step-id={step.id}>
       {stepwise && <h3>{index + 1}. {step.title}</h3>}
       {notes.has(step.id) ? <AnchoredMarkdown source={step.bodyMd} annotationIds={[]} stepIds={[]} legacyAnchor={step.id} />
-        : <Markdown source={step.bodyMd} />}
+        : <Markdown source={step.bodyMd} svgProse />}
     </div>)}
   </div>;
 }
@@ -314,7 +317,7 @@ function SolutionBody({ scope, document, steps, topics, answerMd, threads = [], 
       {useLegacySteps ? <StepPassages steps={steps} stepwise={stepwise} visible={visible ?? count} notes={notes} />
         : document ? <AnchoredMarkdown source={document.bodyMd}
           annotationIds={[...notes.keys(), ...disclosures.threads.keys()]} stepIds={stepIds} visible={visible} />
-          : <div className="solution-prose"><Markdown source={answerMd} /></div>}
+          : <div className="solution-prose"><Markdown source={answerMd} svgProse /></div>}
     </div>
     {stepwise && visible < count && <button type="button" className="button small solution-next" aria-controls={`${prefix}-body`}
       onClick={() => {

@@ -11,6 +11,8 @@ import { katexOptions } from "@/lib/math-rendering";
 import { noteMathMarkdown } from "@/lib/note-math";
 import { AppLink } from "./app-link";
 import { InlineMathModel } from "./math-model";
+import { pairSvgProse } from "./svg-prose-markdown";
+import { SvgProsePair } from "./svg-prose-pair";
 
 const studyBlocks = {
   DEFINITION: { label: "定义", kind: "definition" }, 定义: { label: "定义", kind: "definition" },
@@ -121,6 +123,8 @@ export const markdownOptions = {
         ? <InlineMathModel path={path} caption={modelCaption(child)} id={props.id} tabIndex={props.tabIndex} />
         : <p {...props} />;
     },
+    div: ({ node, ...props }) => node?.properties.dataSvgProse
+      ? <SvgProsePair>{props.children}</SvgProsePair> : <div {...props} />,
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     details: ({ node, ...props }) => <details {...props} suppressHydrationWarning />,
     img: ({ src, alt }) => typeof src === "string" && isInlineSvgPath(src)
@@ -136,7 +140,8 @@ export const noteRehypePlugins: NonNullable<Options["rehypePlugins"]> = [
   [studyCallouts, { noteBody: true }], ...markdownOptions.rehypePlugins.slice(1),
 ];
 
-export function Markdown({ source, noteBody }: { source: string; noteBody?: boolean }) {
+export function Markdown({ source, noteBody, svgProse }: { source: string; noteBody?: boolean; svgProse?: boolean }) {
+  const plugins = noteBody ? noteRehypePlugins : markdownOptions.rehypePlugins;
   return <div className="markdown"><ReactMarkdown {...markdownOptions}
-    rehypePlugins={noteBody ? noteRehypePlugins : markdownOptions.rehypePlugins}>{noteBody ? noteMathMarkdown(source) : source}</ReactMarkdown></div>;
+    rehypePlugins={svgProse && source.includes("?inline=svg") ? [...plugins, pairSvgProse] : plugins}>{noteBody ? noteMathMarkdown(source) : source}</ReactMarkdown></div>;
 }

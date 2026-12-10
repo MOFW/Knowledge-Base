@@ -5,6 +5,7 @@ import type { FeaturedExample } from "@/domain/question-topic";
 import { scopedId } from "@/lib/reading-anchor";
 import { noteMathMarkdown } from "@/lib/note-math";
 import { markdownOptions, noteRehypePlugins } from "./markdown";
+import { pairSvgProse } from "./svg-prose-markdown";
 
 export type ReadingHeading = { id: string; label: string; level: number };
 
@@ -172,7 +173,8 @@ export function prepareReading(source: string, topicId?: string, exampleContent?
     children: noteMathMarkdown(source),
     rehypePlugins: [[collectHeadings, headings, Boolean(topicId)], ...noteRehypePlugins, markReadingParagraphs,
       [placeExamples, placements, groups, exampleContent?.examples ?? []],
-      ...(topicId ? [[scopeReading, topicId] as [typeof scopeReading, string]] : [])],
+      ...(topicId ? [[scopeReading, topicId] as [typeof scopeReading, string]] : []),
+      ...(source.includes("?inline=svg") ? [pairSvgProse] : [])],
     ...(topicId && { urlTransform: (url: string, key: string) => key === "src" && readingImagePath.test(url) ? url : markdownOptions.urlTransform(url, key) }),
     components: {
       ...markdownOptions.components,
@@ -193,7 +195,7 @@ export function prepareReading(source: string, topicId?: string, exampleContent?
               {source.trim() && <p className="featured-group-label">精选例题</p>}
               {groups[group].map(exampleContent.render)}
             </div>
-            : <div {...props} />;
+            : markdownOptions.components.div({ node, ...props });
         },
       }),
     },

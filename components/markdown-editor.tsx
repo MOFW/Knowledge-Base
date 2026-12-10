@@ -49,7 +49,7 @@ export function MarkdownEditor({ label, name, value, onChange, rows = 8, placeho
         aria-describedby={`${id}-help`} spellCheck={false} placeholder={placeholder} value={value} onChange={(event) => onChange(event.target.value)} />
     </div>
     {preview && <div className="editor-preview" role="region" aria-label={`${label}预览`} tabIndex={0} style={{ minBlockSize: surfaceHeight }}>
-      {value.trim() ? <Suspense fallback={<p className="empty" role="status">正在加载预览…</p>}><Preview source={value} noteBody={noteBody} /></Suspense> : <p className="empty">暂无内容。</p>}
+      {value.trim() ? <Suspense fallback={<p className="empty" role="status">正在加载预览…</p>}><Preview source={value} noteBody={noteBody} svgProse /></Suspense> : <p className="empty">暂无内容。</p>}
     </div>}
     <p className="field-hint" id={`${id}-help`}>Markdown · <code>$…$</code> 行内公式 · <code>$$…$$</code> 独立公式</p>
   </div>;

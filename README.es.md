@@ -12,6 +12,8 @@ El proyecto está dirigido a ChatGPT, Codex y ChatGPT Sites para uso personal. L
 
 ## Novedades
 
+Las ilustraciones SVG se adaptan al ancho de lectura: cuando hay espacio se alinean con el texto cercano y en pantallas estrechas permanecen apiladas. Una corrección evita que los modelos matemáticos desaparezcan al volver a entrar en pantalla.
+
 La búsqueda utiliza índices y facilita la detección de duplicados. Los apuntes y soluciones admiten ilustraciones SVG validadas y modelos matemáticos interactivos de carga bajo demanda. Las visualizaciones se han probado en un entorno de desarrollo independiente; las operaciones MCP alojadas y el rechazo de acceso a otros usuarios deben verificarse en cada despliegue.
 
 Antes de actualizar una base de datos existente, haz una copia de seguridad y comprueba las migraciones 0018–0019 en una copia. Consulta la [guía de despliegue](docs/deployment.md).

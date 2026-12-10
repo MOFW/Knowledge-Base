@@ -43,9 +43,12 @@
 .textbook-crumbs { grid-column: 1 / -1; margin: 0; font-size: var(--reading-meta-size); }
 .textbook-layout > .directory-main { min-width: 0; }
 .textbook-prose { container: reading-prose / inline-size; }
-.textbook-prose > :not(.featured-example-group, .katex-display, .table-scroll, pre, p:has(> .course-reading-image:only-child)),
+.textbook-prose > :not(.featured-example-group, .svg-prose-pair, .katex-display, .table-scroll, pre, p:has(> .course-reading-image:only-child)),
+.textbook-prose > .svg-prose-pair > p,
+.textbook-prose > .svg-prose-pair > .svg-prose-text > p,
 :is(.continuous-note, .textbook-reading) > :is(h1, h2, .reading-head, .note-supplement) { max-inline-size: var(--prose-measure); }
-.textbook-prose > :is(pre, .katex-display, .table-scroll) {
+.textbook-prose > :is(pre, .katex-display, .table-scroll),
+.textbook-prose > .svg-prose-pair > .svg-prose-text > .katex-display {
   inline-size: max-content;
   min-inline-size: min(100%, var(--prose-measure));
   max-inline-size: 100%;
@@ -69,7 +72,19 @@
   font-size: var(--reading-body-size);
   line-height: var(--reading-body-leading);
 }
-:is(.textbook-prose.markdown, .editor-preview .markdown, .solution-reader .markdown, .question-statement .markdown) > * + * { margin-block-start: .9em; }
+:is(.textbook-prose.markdown, .editor-preview .markdown, .solution-reader .markdown, .question-statement .markdown) { --markdown-block-gap: .9em; }
+:is(.textbook-prose.markdown, .editor-preview .markdown, .solution-reader .markdown, .question-statement .markdown) > * + * { margin-block-start: var(--markdown-block-gap); }
+.svg-prose-pair { --svg-prose-gap: 1.5rem; display: flow-root; column-gap: var(--svg-prose-gap); }
+.svg-prose-text { display: flow-root; inline-size: var(--svg-prose-text-width, 100%); min-inline-size: 0; }
+.svg-prose-text > * + *, .svg-prose-pair > p { margin-block-start: var(--markdown-block-gap, .85em); }
+.svg-prose-pair[data-svg-side] > .svg-prose-figure {
+  float: right;
+  inline-size: var(--svg-prose-image-width);
+  margin-block: calc(-1 * var(--svg-prose-rise)) 0;
+  margin-inline-start: var(--svg-prose-gap);
+  margin-inline-end: calc(100% - var(--svg-prose-right-edge));
+}
+.svg-prose-pair[data-svg-side] > .svg-prose-figure > img { display: block; }
 :is(.textbook-prose.markdown, .editor-preview .markdown, .solution-reader .markdown, .question-statement .markdown) :is(h1, h2, h3, h4, h5, h6) {
   margin-block: var(--reading-heading-before) var(--reading-heading-after);
   line-height: var(--reading-heading-leading);
@@ -255,19 +270,27 @@ html:has(.browse-dialog[open]) { overflow: hidden; scrollbar-gutter: stable; }
 .markdown .note-fold > summary ~ :last-child { padding-block-end: .75em; }
 
 @media (min-width: 70rem) {
-  .textbook-layout.directory-layout:has(.course-directory-panel:not([hidden])),
-  .continuous-layout:has(.course-directory-panel:not([hidden])) {
+  .textbook-layout.directory-layout:has(.course-directory-panel:not([hidden])):not(:has(.svg-prose-pair)),
+  .continuous-layout:has(.course-directory-panel:not([hidden])):not(:has(.svg-prose-pair)) {
     max-inline-size: none;
     grid-template-columns: minmax(0, 1fr) var(--directory-width);
   }
   .textbook-layout > .directory-main { grid-column: 1; grid-row: 3; }
   .textbook-layout > .reading-rail { grid-column: 1; grid-row: 2; }
-  .textbook-layout:has(.course-directory-panel:not([hidden])) > .reading-rail {
+  .textbook-layout:has(.course-directory-panel:not([hidden])):not(:has(.svg-prose-pair)) > .reading-rail {
     grid-column: 2; grid-row: 2 / span 2; position: sticky; inset-block-start: 1.15rem;
   }
   .course-directory-head .directory-pin { display: grid; }
   .course-directory-panel { inline-size: var(--directory-width); max-block-size: calc(100dvh - 7rem); box-shadow: none; }
   .reading-tool > summary { width: fit-content; }
+  /* Temporarily overlay the figure space without resizing the passage. */
+  .shell:has(:is(.textbook-layout, .continuous-layout) .svg-prose-pair) { container-type: inline-size; }
+  :is(.textbook-layout, .continuous-layout):has(.svg-prose-pair) .course-directory-panel {
+    inset-inline-end: min(0px, (var(--reading-wide) - 100cqi) / 2);
+  }
+  .textbook-layout:has(.svg-prose-pair):has(.course-directory-panel:not([hidden])) > .reading-rail {
+    position: sticky; inset-block-start: 1.15rem;
+  }
 }
 .textbook-layout .reading-rail { padding-inline-end: 48px; min-block-size: 40px; }
 .textbook-layout .reading-rail:not(:has(.reading-directory)) { padding-inline-end: 0; }

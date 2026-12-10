@@ -93,8 +93,15 @@ export function InlineMathModel({ path, caption, id, tabIndex }: {
   const [lastPresentation, setPresentation] = useState<Presentation>();
   const presentation = lastPresentation?.path === path ? lastPresentation : undefined;
   useEffect(() => {
-    const observer = new IntersectionObserver(([entry]) => setNear(entry.isIntersecting), { rootMargin: "180px 0px" });
-    observer.observe(figure.current!);
+    const target = figure.current!;
+    const observer = new IntersectionObserver((entries) => {
+      let latest: IntersectionObserverEntry | undefined;
+      for (const entry of entries) {
+        if (entry.target === target && (!latest || entry.time >= latest.time)) latest = entry;
+      }
+      if (latest) setNear(latest.isIntersecting);
+    }, { rootMargin: "180px 0px" });
+    observer.observe(target);
     return () => observer.disconnect();
   }, []);
   return <figure className="math-model" ref={figure} id={id} tabIndex={tabIndex} data-dimension={presentation?.dimension}>

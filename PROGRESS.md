@@ -1,12 +1,12 @@
 # Project progress
 
-Updated: 2026-12-08
+Updated: 2026-12-10
 
 ## Current public snapshot
 
-The public source includes continuous course reading, selected examples and solution follow-ups, MCP-assisted content operations and undo, indexed search and import discovery, and on-demand SVG illustrations and interactive mathematical models. The visualization features were tested in a separate development environment before this snapshot.
+The public source includes continuous course reading, selected examples and solution follow-ups, MCP-assisted content operations and undo, indexed search and import discovery, and on-demand SVG illustrations and interactive mathematical models. Version 0.2.0 adds responsive SVG and prose alignment and fixes model rendering when re-entering the viewport. These changes were validated in a separate development environment before this snapshot.
 
-Local verification covers type checking, lint, production build, MCP operations including SVG and mathematical models, and migrations 0018–0019 on a copy of an existing local database. Hosted MCP read/write and rejection of another user remain unverified for the independent deployment. Existing installations should back up data and test the migrations on a copy before upgrading; see [deployment](docs/deployment.md).
+Local verification of this update covers type checking, lint, production build, responsive SVG layout across seven viewport widths, model viewport re-entry, and 24 MCP and reader integration checks. The previous snapshot also passed migrations 0018–0019 on a copy of an existing local database. Hosted MCP read/write and rejection of another user remain unverified for the independent deployment. Existing installations should back up data and test the migrations on a copy before upgrading; see [deployment](docs/deployment.md).
 
 ## Further work
 

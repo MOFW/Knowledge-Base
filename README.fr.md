@@ -12,6 +12,8 @@ Le projet vise ChatGPT, Codex et ChatGPT Sites pour un usage personnel. La dispo
 
 ## Nouveautés
 
+Les illustrations SVG adaptées à la largeur de lecture peuvent maintenant être alignées sur le texte voisin ; sur petit écran, elles restent empilées. Une correction évite aussi que les modèles mathématiques disparaissent lors de leur retour dans la zone visible.
+
 La recherche utilise des index et facilite la détection des doublons. Les notes et solutions acceptent des illustrations SVG validées et des modèles mathématiques interactifs chargés à la demande. Les visualisations ont été testées dans un environnement de développement séparé ; les opérations MCP hébergées et le refus d’accès à un autre utilisateur restent à vérifier pour chaque déploiement.
 
 Avant de mettre à niveau une base existante, sauvegardez les données et vérifiez les migrations 0018–0019 sur une copie. Voir le [guide de déploiement](docs/deployment.md).
